@@ -144,6 +144,17 @@ describe('supersets', () => {
     ({ workout } = s.buildWorkout());
     expect(workout.items.map((i) => i.superset)).toEqual([1, 1]);
   });
+
+  it('splits a superset where its switch is turned off', () => {
+    s.addExercise('Curl');
+    s.linkWithNext(1); // Bench, Row, Curl
+    expect(s.groupMembers(0)).toEqual([0, 1, 2]);
+    s.unlinkNext(1); // Row and Curl apart: Curl is left on its own
+    expect(s.groupMembers(0)).toEqual([0, 1]);
+    expect(s.draft().exercises[2].group).toBeNull();
+    s.unlinkNext(0);
+    expect(s.draft().exercises.map((e) => e.group)).toEqual([null, null, null]);
+  });
 });
 
 describe('finishing', () => {
@@ -428,10 +439,68 @@ describe('editing a logged workout', () => {
     expect(s.draftChanged()).toBe(true);
   });
 
+  it('ends when the start plus the duration says, and saves that duration untouched', () => {
+    expect(s.draft().endedAt).toBe('2026-11-17T10:50:00.000Z');
+    expect(s.buildWorkout().workout.duration_seconds).toBe(3000);
+  });
+
+  it('moves the end with the start, and changes the length with the end', () => {
+    s.setStartTime('2026-11-16T09:00:00.000Z');
+    expect(s.draft().endedAt).toBe('2026-11-16T09:50:00.000Z');
+    expect(s.draftChanged()).toBe(true);
+    expect(s.setEndTime('2026-11-16T10:15:00.000Z')).toBeNull();
+    const { workout } = s.buildWorkout();
+    expect(workout.performed_at).toBe('2026-11-16T09:00:00.000Z');
+    expect(workout.duration_seconds).toBe(75 * 60);
+  });
+
+  it("won't end before it starts or last over a day", () => {
+    expect(s.setEndTime('2026-11-17T09:59:00.000Z')).toMatch(/after it starts/);
+    expect(s.setEndTime('2026-11-18T10:01:00.000Z')).toMatch(/24 hours/);
+    expect(s.draft().endedAt).toBe('2026-11-17T10:50:00.000Z');
+  });
+
+  it('records no duration once the end is cleared', () => {
+    s.setEndTime(null);
+    expect(s.buildWorkout().workout.duration_seconds).toBeNull();
+  });
+
   it('treats a new workout as worth keeping', () => {
     s.discardDraft();
     s.startWorkout();
     expect(s.draftChanged()).toBe(true);
+  });
+});
+
+describe('when a new workout ended', () => {
+  beforeEach(() => {
+    s.discardDraft();
+    s.startWorkout({ planDay: squatDay(1) });
+    type(0, 0, 'weight', '100');
+    s.logSet(0, 0);
+  });
+
+  it('is timed live until an end is set', () => {
+    s.updateDraft('startedAt', new Date(Date.now() - 23 * 3600 * 1000).toISOString());
+    expect(s.isLive()).toBe(true);
+    expect(s.elapsedSeconds()).toBeGreaterThan(22 * 3600); // left open overnight
+    const end = new Date(Date.parse(s.draft().startedAt) + 65 * 60 * 1000).toISOString();
+    expect(s.setEndTime(end)).toBeNull();
+    expect(s.isLive()).toBe(false);
+    expect(s.finishWorkout().workout.duration_seconds).toBe(65 * 60);
+  });
+
+  it('back-dated without an end, records no duration', () => {
+    s.setStartTime('2026-11-20T18:00:00.000Z');
+    expect(s.isLive()).toBe(false);
+    expect(s.buildWorkout().workout.duration_seconds).toBeNull();
+  });
+
+  it('clearing the end of a live workout makes it live again', () => {
+    s.setEndTime(new Date(Date.now() + 60_000).toISOString());
+    expect(s.isLive()).toBe(false);
+    s.setEndTime(null);
+    expect(s.isLive()).toBe(true);
   });
 });
 

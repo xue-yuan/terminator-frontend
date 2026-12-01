@@ -24,7 +24,8 @@ import { uuid } from './uuid';
 //
 // draft: {
 //   id, mode: 'new' | 'edit', name, notes, planDayId,
-//   startedAt (ISO), timeEdited (bool), duration (seconds, edit mode),
+//   startedAt (ISO), timeEdited (bool: the start was moved, so it isn't timed live),
+//   endedAt (ISO | null),          // null: still going (a live workout) or not recorded
 //   restEndsAt (ISO | null), restTotal (seconds),
 //   focus: { ex, set },            // exercise / set shown in the editor
 //   stopwatch: { ex, set, startedAt } | null,  // a timed set being timed (exercise and set keys)
@@ -59,6 +60,11 @@ function loadDraft() {
     return null;
   }
   // drafts saved by older versions
+  if (saved.endedAt === undefined) {
+    saved.endedAt =
+      saved.duration > 0 ? new Date(Date.parse(saved.startedAt) + saved.duration * 1000).toISOString() : null;
+    delete saved.duration;
+  }
   saved.focus ??= { ex: 0, set: 0 };
   saved.stopwatch ??= null;
   for (const ex of saved.exercises) {
@@ -292,6 +298,20 @@ export function linkWithNext(i) {
   );
 }
 
+/** Stop doing exercise i and the next one as a superset (it splits between them). */
+export function unlinkNext(i) {
+  setDraft(
+    'exercises',
+    produce((list) => {
+      const members = groupMembers(i, list);
+      if (!members.includes(i + 1)) return;
+      const fresh = uuid();
+      for (const k of members) if (k > i) list[k].group = fresh;
+      normalizeGroups(list);
+    }),
+  );
+}
+
 export function unlink(i) {
   setDraft(
     'exercises',
@@ -314,7 +334,7 @@ function newDraft({ name = '', planDayId = null, exercises = [] }) {
     planDayId,
     startedAt: new Date().toISOString(),
     timeEdited: false,
-    duration: null,
+    endedAt: null,
     restEndsAt: null,
     restTotal: 0,
     stopwatch: null,
@@ -386,7 +406,16 @@ export function editWorkout(workout) {
     })),
   }));
   normalizeGroups(exercises);
-  const fields = { name: workout.name ?? '', notes: workout.notes ?? '', startedAt: workout.performed_at, exercises };
+  const fields = {
+    name: workout.name ?? '',
+    notes: workout.notes ?? '',
+    startedAt: workout.performed_at,
+    endedAt:
+      workout.duration_seconds > 0
+        ? new Date(Date.parse(workout.performed_at) + workout.duration_seconds * 1000).toISOString()
+        : null,
+    exercises,
+  };
   setDraft({
     ...fields,
     id: workout.id,
@@ -394,7 +423,6 @@ export function editWorkout(workout) {
     baseline: fingerprint(fields), // what Cancel compares against
     planDayId: workout.plan_day_id ?? null,
     timeEdited: false,
-    duration: workout.duration_seconds ?? null,
     restEndsAt: null,
     restTotal: 0,
     stopwatch: null,
@@ -408,6 +436,7 @@ function fingerprint(d) {
     d.name,
     d.notes,
     d.startedAt,
+    d.endedAt,
     d.exercises.map((ex) => [
       ex.name,
       ex.type,
@@ -869,11 +898,37 @@ export function draftRecords() {
 /** Anything logged at all (warm-ups included): enough to save the workout. */
 export const anySetLogged = () => (state.draft?.exercises ?? []).some((ex) => ex.sets.some((s) => s.done));
 
+const MAX_DURATION = 24 * 3600; // the server's limit
+
+/** A new workout timed by the clock: not back-dated, no end set. */
+export const isLive = (d = state.draft) => !!d && d.mode === 'new' && !d.timeEdited && !d.endedAt;
+
+/** How long the workout took: start to end, or so far while live (0 when there's no end). */
 export function elapsedSeconds() {
   const d = state.draft;
   if (!d) return 0;
-  if (d.mode === 'edit' || d.timeEdited) return d.duration ?? 0;
-  return Math.min(Math.round((Date.now() - Date.parse(d.startedAt)) / 1000), 24 * 3600);
+  if (d.endedAt) return Math.max(0, Math.round((Date.parse(d.endedAt) - Date.parse(d.startedAt)) / 1000));
+  if (!isLive(d)) return 0;
+  return Math.min(Math.round((Date.now() - Date.parse(d.startedAt)) / 1000), MAX_DURATION);
+}
+
+/** Move the start; an end moves with it, so the length stays the same. */
+export function setStartTime(iso) {
+  const d = state.draft;
+  const shift = Date.parse(iso) - Date.parse(d.startedAt);
+  const endedAt = d.endedAt ? new Date(Date.parse(d.endedAt) + shift).toISOString() : null;
+  setDraft({ startedAt: iso, endedAt, timeEdited: true });
+}
+
+/** Set when it ended (null: clear it). Returns why it can't be, or null once set. */
+export function setEndTime(iso) {
+  if (iso != null) {
+    const seconds = (Date.parse(iso) - Date.parse(state.draft.startedAt)) / 1000;
+    if (!(seconds > 0)) return 'It has to end after it starts';
+    if (seconds > MAX_DURATION) return "A workout can't be longer than 24 hours";
+  }
+  setDraft('endedAt', iso);
+  return null;
 }
 
 /** Returns { workout } or { error } for the current draft. Only logged sets are saved. */
@@ -916,15 +971,14 @@ export function buildWorkout() {
     };
   });
 
-  let duration = d.duration;
-  if (d.mode === 'new' && !d.timeEdited) duration = elapsedSeconds();
+  const duration = elapsedSeconds();
   return {
     types: kept.map(({ ex }) => ex.type ?? 'reps'),
     workout: {
       id: d.id,
       name: d.name.trim() || null,
       performed_at: d.startedAt,
-      duration_seconds: duration,
+      duration_seconds: duration > 0 ? duration : null,
       notes: d.notes.trim() || null,
       plan_day_id: d.planDayId,
       items,

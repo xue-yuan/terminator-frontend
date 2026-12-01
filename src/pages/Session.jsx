@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   Ellipsis,
-  Link2,
   Minus,
   Plus,
   Search,
@@ -36,9 +35,11 @@ import { exerciseKey, LOG_TYPES, POPULAR } from '../lib/exercises';
 import {
   describeSets,
   formatClock,
+  formatDay,
   formatDuration,
   formatLoad,
   formatNumber,
+  formatTime,
   formatWeight,
   isWarmup,
   plural,
@@ -77,6 +78,7 @@ import {
   focusSet,
   groupMembers,
   hintValue,
+  isLive,
   linkWithNext,
   logSet,
   moveExercise,
@@ -87,7 +89,9 @@ import {
   restoreSet,
   setExerciseDistanceUnit,
   setExerciseType,
+  setEndTime,
   setExerciseUnit,
+  setStartTime,
   startStopwatch,
   startWorkout,
   stepField,
@@ -99,6 +103,7 @@ import {
   toggleWarmup,
   undoSet,
   unlink,
+  unlinkNext,
   updateDraft,
   weightStepFor,
 } from '../lib/session';
@@ -333,7 +338,6 @@ export default function Session() {
 function SessionHeader(props) {
   const now = useNow(1000);
   const clock = () => (now(), formatClock(elapsedSeconds()));
-  const isLive = () => draft().mode === 'new' && !draft().timeEdited;
 
   return (
     <div
@@ -732,6 +736,24 @@ function FocusedExercise(props) {
                 <ArrowRight size={20} strokeWidth={2.5} />
               </button>
             </Show>
+          </div>
+        </Show>
+
+        <Show when={nextExercise()}>
+          <div class="group mt-6">
+            <div class="row">
+              <span class="min-w-0 flex-1">
+                Superset with Next
+                <span class="t-foot block truncate text-label-2">
+                  Alternate sets with {nextExercise().name || 'the next exercise'}
+                </span>
+              </span>
+              <Switch
+                label="Superset with next exercise"
+                checked={groupMembers(i()).includes(i() + 1)}
+                onChange={(on) => (on ? linkWithNext(i()) : unlinkNext(i()))}
+              />
+            </div>
           </div>
         </Show>
       </section>
@@ -1216,7 +1238,52 @@ function RestBar() {
 
 // ---- sheets -----------------------------------------------------------------------
 
+/**
+ * A date and time row: the value as text, with the native picker laid over the
+ * whole row so a tap anywhere opens it. onChange gets an ISO string (null when
+ * cleared) and may return why it can't take it.
+ */
+function DateTimeRow(props) {
+  const local = () => (props.value ? toLocalInput(props.value) : '');
+  return (
+    <label class="row relative">
+      <span class="w-20 shrink-0">{props.label}</span>
+      <span
+        class="num min-w-0 flex-1 truncate text-right"
+        classList={{ 'text-label-2': !!props.value, 'text-label-3': !props.value }}
+      >
+        {props.value ? `${formatDay(props.value)}, ${formatTime(props.value)}` : props.placeholder}
+      </span>
+      <input
+        type="datetime-local"
+        class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        aria-label={props.label}
+        value={local()}
+        min={props.min ? toLocalInput(props.min) : undefined}
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker?.(); // a click on a desktop browser only focuses the field
+          } catch {
+            // not allowed here: the field still takes typing
+          }
+        }}
+        onChange={(e) => {
+          const { value } = e.currentTarget;
+          const problem = props.onChange(value ? new Date(value).toISOString() : null);
+          if (problem) toast(problem, 'error');
+          e.currentTarget.value = local(); // a rejected value goes back to what it is
+        }}
+      />
+    </label>
+  );
+}
+
 function DetailsSheet(props) {
+  const footer = () => {
+    if (draft().endedAt) return 'Moving the start moves the end with it.';
+    if (isLive()) return 'Ends when you tap Finish. Logging a past workout? Set when it started and ended.';
+    return 'Set when it ended to record how long it took.';
+  };
   return (
     <Sheet open={props.open} onClose={() => props.onClose()} title="Workout Details">
       <div class="group">
@@ -1229,22 +1296,24 @@ function DetailsSheet(props) {
             onInput={(e) => updateDraft('name', e.currentTarget.value)}
           />
         </label>
-        <label class="row">
-          <span class="w-20 shrink-0">Started</span>
-          <input
-            type="datetime-local"
-            class="field-inline text-right text-label-2"
-            value={toLocalInput(draft().startedAt)}
-            onChange={(e) => {
-              if (!e.currentTarget.value) return;
-              updateDraft({ startedAt: new Date(e.currentTarget.value).toISOString(), timeEdited: true });
-            }}
-          />
-        </label>
       </div>
-      <Show when={draft().mode === 'new'}>
-        <p class="group-footer">Change the start to log a past workout (its duration won't be recorded).</p>
-      </Show>
+      <div class="group mt-6">
+        <DateTimeRow label="Started" value={draft().startedAt} onChange={(iso) => iso && setStartTime(iso)} />
+        <DateTimeRow
+          label="Ended"
+          value={draft().endedAt}
+          min={draft().startedAt}
+          placeholder={isLive() ? 'In Progress' : 'Not Set'}
+          onChange={setEndTime}
+        />
+        <Show when={draft().endedAt}>
+          <div class="row">
+            <span class="flex-1">Duration</span>
+            <span class="num text-label-2">{formatDuration(elapsedSeconds()) ?? '–'}</span>
+          </div>
+        </Show>
+      </div>
+      <p class="group-footer">{footer()}</p>
       <div class="group mt-6">
         <textarea
           class="field-inline block min-h-24 w-full px-4 py-3"
@@ -1270,9 +1339,7 @@ function ExerciseSheet(props) {
     fn();
     props.onClose();
   };
-  const next = () => draft().exercises[props.index + 1];
   const inSuperset = () => groupMembers(props.index).length > 1;
-  const linkedToNext = () => next() && ex()?.group != null && next().group === ex().group;
   const remove = () => {
     const index = props.index;
     const removed = ex();
@@ -1348,17 +1415,6 @@ function ExerciseSheet(props) {
           >
             <ArrowDown size={20} class="w-6 text-accent" /> Move Later
           </button>
-          <Show when={next() && !linkedToNext()}>
-            <button type="button" class={item} onClick={() => run(() => linkWithNext(props.index))}>
-              <Link2 size={20} class="w-6 shrink-0 text-accent" />
-              <span class="min-w-0 flex-1">
-                Superset with Next
-                <span class="t-foot block truncate text-label-2">
-                  Alternate sets with {next().name || 'the next exercise'}; rest after each round
-                </span>
-              </span>
-            </button>
-          </Show>
           <Show when={inSuperset()}>
             <button type="button" class={item} onClick={() => run(() => unlink(props.index))}>
               <Unlink2 size={20} class="w-6 text-accent" /> Remove from Superset

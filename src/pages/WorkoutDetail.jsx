@@ -127,6 +127,13 @@ function XpGain(props) {
   );
 }
 
+/** "18:05–19:20", or just the start when no duration was recorded. */
+function timeRange(w) {
+  const start = formatTime(w.performed_at);
+  if (!(w.duration_seconds > 0)) return start;
+  return `${start}–${formatTime(new Date(Date.parse(w.performed_at) + w.duration_seconds * 1000))}`;
+}
+
 export default function WorkoutDetail() {
   const params = useParams();
   const navigate = useNavigate();
@@ -181,7 +188,7 @@ export default function WorkoutDetail() {
       <PageHeader
         back="/history"
         backLabel="Log"
-        eyebrow={w() ? `${formatDay(w().performed_at)} · ${formatTime(w().performed_at)}` : ''}
+        eyebrow={w() ? `${formatDay(w().performed_at)} · ${timeRange(w())}` : ''}
         title={w()?.name || 'Workout'}
         actions={
           <Show when={w()}>
