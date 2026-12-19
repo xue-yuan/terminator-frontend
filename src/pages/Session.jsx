@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Ellipsis,
   Minus,
+  Replace,
   Plus,
   Search,
   Timer,
@@ -22,6 +23,7 @@ import {
 import {
   catalog,
   catalogEntry,
+  demoOf,
   exerciseByName,
   exerciseOptions,
   progression,
@@ -50,7 +52,7 @@ import {
 import { enter, riseIn, slideAway } from '../lib/motion';
 import { useBack } from '../lib/nav';
 import { useNow } from '../lib/now';
-import { celebrate, unit as displayUnit, keepAwake, restSound, setDistanceUnit } from '../lib/prefs';
+import { celebrate, unit as displayUnit, restSound, setDistanceUnit } from '../lib/prefs';
 import { chime, primeSound } from '../lib/sound';
 import { celebrateFinish, prepareCelebration } from '../lib/celebrate';
 import { restProgress, restRemaining } from '../lib/rest';
@@ -61,6 +63,7 @@ import {
   addSetPreview,
   addWarmup,
   anySetLogged,
+  clockText,
   adjustRest,
   applyHistoryHints,
   cancelStopwatch,
@@ -109,10 +112,10 @@ import {
 } from '../lib/session';
 import { describeRecords } from '../lib/records';
 import { toast, undoable } from '../lib/toast';
-import { useWakeLock } from '../lib/wakelock';
 import { PrTag, Segmented, Sheet, Switch } from '../components/ui';
 import { confirmDiscard, discardWorkout } from '../components/StartSheet';
 import { SwipeRow } from '../components/SwipeRow';
+import { DemoSheet, DemoThumb } from '../components/Demo';
 import ExerciseNameInput from '../components/ExerciseNameInput';
 import SpotifyBar from '../components/SpotifyBar';
 import { spotifyStatus } from '../lib/spotify';
@@ -207,13 +210,12 @@ export default function Session() {
   const navigate = useNavigate();
   const back = useBack();
   const [sheet, setSheet] = createSignal(null); // 'details' | 'finish' | 'exercise'
+  const [change, setChange] = createSignal(0); // Change Exercise was chosen (a count)
   // The bottom bars come in once the workout has risen into place.
   const [rising, setRising] = createSignal(true);
   let root;
   let dock;
   let leaving = false;
-  // No reaching for the phone to wake it between sets.
-  useWakeLock(() => keepAwake() && !!draft());
 
   // Opened via the "Start workout" app shortcut or a stale link: start fresh
   // (before the first render, so the workout is there to mount).
@@ -291,6 +293,7 @@ export default function Session() {
         <Show when={draft().exercises.length} fallback={<FirstExercise />}>
           <FocusedExercise
             index={focusedIndex()}
+            change={change()}
             onMenu={() => setSheet('exercise')}
             onFinish={() => setSheet('finish')}
           />
@@ -327,7 +330,12 @@ export default function Session() {
       </Show>
 
       <DetailsSheet open={sheet() === 'details'} onClose={() => setSheet(null)} onDiscard={discard} />
-      <ExerciseSheet open={sheet() === 'exercise'} index={focusedIndex()} onClose={() => setSheet(null)} />
+      <ExerciseSheet
+        open={sheet() === 'exercise'}
+        index={focusedIndex()}
+        onClose={() => setSheet(null)}
+        onChange={() => setChange((n) => n + 1)}
+      />
       <FinishSheet open={sheet() === 'finish'} onClose={() => setSheet(null)} onFinish={finish} />
     </Show>
   );
@@ -337,7 +345,7 @@ export default function Session() {
 
 function SessionHeader(props) {
   const now = useNow(1000);
-  const clock = () => (now(), formatClock(elapsedSeconds()));
+  const clock = () => (now(), clockText());
 
   return (
     <div
@@ -378,7 +386,7 @@ function SessionHeader(props) {
             <Show when={isLive()}>
               <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
             </Show>
-            <span class="num">{isLive() ? clock() : draft().mode === 'edit' ? 'Editing' : 'Logged workout'}</span>
+            <span class="num">{clock()}</span>
             <span>· {plural(completedSetCount(), 'set')}</span>
           </p>
         </button>
@@ -486,7 +494,8 @@ function QuickPicks(props) {
   return (
     <Show when={picks().length}>
       <p class="group-header !px-1">{recentExercises().length ? 'Quick picks' : 'Popular exercises'}</p>
-      <div class="flex flex-wrap gap-2">
+      {/* Picking one fills in the name field above: not a tap away from it. */}
+      <div class="flex flex-wrap gap-2" data-name-edit>
         <For each={picks()}>
           {(name) => (
             <button
@@ -505,7 +514,7 @@ function QuickPicks(props) {
 
 function SearchField(props) {
   return (
-    <div class="relative">
+    <div class="relative min-w-0 flex-1">
       <Search size={18} class="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-label-2" />
       {props.children}
     </div>
@@ -551,28 +560,68 @@ function FocusedExercise(props) {
   // The name editor opens by itself for an unnamed exercise and stays open
   // while typing, until the name is committed (blur, Enter or a suggestion).
   // Keyed on the exercise itself: removing or moving one can put a different
-  // exercise at the same index. 'auto' (a new exercise) waits for a tap before
-  // the keyboard comes up; 'manual' (you tapped the name to change it) focuses it.
+  // exercise at the same index. 'auto' (a new exercise, or Change Exercise)
+  // waits for a tap before the keyboard comes up; 'manual' (you tapped the name
+  // to change it) focuses it.
   const [renaming, setRenaming] = createSignal(false);
+  // What's typed meanwhile (null: not edited yet). The workout keeps the old
+  // name until a new one is committed, so emptying the field (ⓧ) and leaving,
+  // or Cancel, changes nothing, and the exercise strip doesn't spell along.
+  const [typed, setTyped] = createSignal(null);
+  const text = () => typed() ?? ex().name;
+  const stopRenaming = () => {
+    setTyped(null);
+    setRenaming(ex().name ? false : 'auto');
+  };
+  const commitName = (value = text()) => {
+    const name = value.trim();
+    if (name && name !== ex().name) updateDraft('exercises', i(), 'name', name);
+    stopRenaming();
+    if (name) applyHistoryHints(i());
+  };
+  createEffect(on(() => ex()?.key, stopRenaming));
+  // Change Exercise (the ⋯ sheet): an empty field and quick picks, the old name kept until one is chosen.
   createEffect(
     on(
-      () => ex()?.key,
-      () => setRenaming(ex()?.name ? false : 'auto'),
+      () => props.change,
+      () => {
+        setTyped('');
+        setRenaming('auto');
+      },
+      { defer: true },
     ),
   );
   const saved = () => (ex().name ? exerciseByName(ex().name) : null);
+  const demo = () => (ex().name && !renaming() ? demoOf(ex().name) : null);
+  const [watching, setWatching] = createSignal(false);
   const last = () => (draft().mode === 'new' && saved()?.last_performed_at ? saved() : null);
   const focused = () => draft().focus.set;
   const allDone = () => ex().sets.length > 0 && ex().sets.every((s) => s.done);
   const nextExercise = () => draft().exercises[i() + 1];
+  // Choosing a new exercise: nothing to log until it has its name (its sets
+  // then come with last time's numbers), so just the name and quick picks.
+  const choosing = () => renaming() === 'auto' && !ex().sets.some((s) => s.done);
+  // Arriving at an exercise (opening the workout, Next, a chip, Add) starts at
+  // the top, its name in view. The set editor it arrives with doesn't scroll
+  // the page: only one opened afterwards does (while the workout rises in, the
+  // editor is still below the screen, and scrolling to it hid the name).
   let section;
+  let arrived = performance.now();
   createEffect(
     on(
       () => ex()?.key,
-      () => enter(section, { y: 6 }),
+      () => {
+        arrived = performance.now();
+        window.scrollTo({ top: 0 });
+        enter(section, { y: 6 });
+      },
       { defer: true },
     ),
   );
+  const reveal = (el) =>
+    queueMicrotask(() => {
+      if (performance.now() - arrived > 150) el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    });
 
   const deleteSet = (j) => {
     const exercise = i();
@@ -604,25 +653,40 @@ function FocusedExercise(props) {
                 </button>
               }
             >
-              <div class="mt-1.5">
+              <div class="mt-1.5 flex items-center gap-1">
                 <SearchField>
                   <ExerciseNameInput
                     class="field h-12 pl-9 text-[20px] font-semibold"
                     placeholder="Exercise name"
-                    value={ex().name}
+                    value={text()}
                     suggestions={exerciseOptions()}
                     autofocus={renaming() === 'manual'}
                     listWhenEmpty={false}
-                    onInput={(v) => updateDraft('exercises', i(), 'name', v)}
-                    onCommit={() => {
-                      if (ex().name.trim()) setRenaming(false);
-                      applyHistoryHints(i());
-                    }}
+                    onInput={setTyped}
+                    onCommit={() => commitName()}
                   />
                 </SearchField>
+                {/* Only an exercise that has a name can go back to it. Part of editing the name: tapping it isn't leaving the field. */}
+                <Show when={ex().name}>
+                  <button type="button" class="btn btn-plain shrink-0 px-2" data-name-edit onClick={stopRenaming}>
+                    Cancel
+                  </button>
+                </Show>
               </div>
             </Show>
           </div>
+          <Show when={demo()}>
+            {(id) => (
+              <button
+                type="button"
+                class="mt-1 shrink-0 rounded-[10px] active:opacity-60"
+                aria-label={`How ${ex().name}'s done`}
+                onClick={() => setWatching(true)}
+              >
+                <DemoThumb id={id()} class="size-14" />
+              </button>
+            )}
+          </Show>
           <button
             type="button"
             class="btn btn-round mt-1 shrink-0"
@@ -632,14 +696,13 @@ function FocusedExercise(props) {
             <Ellipsis size={18} strokeWidth={2.5} />
           </button>
         </div>
+        <DemoSheet
+          demo={watching() && demo() ? { id: demo(), name: ex().name, zh: catalogEntry(ex().name)?.zh } : null}
+          onClose={() => setWatching(false)}
+        />
 
-        <Show when={renaming() && !ex().name}>
-          <QuickPicks
-            onPick={(name) => {
-              updateDraft('exercises', i(), 'name', name);
-              applyHistoryHints(i());
-            }}
-          />
+        <Show when={renaming() && !text()}>
+          <QuickPicks onPick={(name) => commitName(name)} />
         </Show>
 
         <Show when={last()}>
@@ -674,87 +737,90 @@ function FocusedExercise(props) {
           <p class="t-sub mt-2.5 rounded-xl bg-card px-3 py-2 whitespace-pre-wrap text-label-2">{saved().notes}</p>
         </Show>
 
-        <Show when={ex().sets.length}>
-          <div class="group mt-4" role="list" aria-label="Sets">
-            <For each={ex().sets}>
-              {(set, j) => (
-                <Show
-                  when={focused() === j()}
-                  fallback={
-                    <SwipeRow
-                      actions={[{ label: 'Delete', icon: Trash2, tone: 'bad', onAction: () => deleteSet(j()) }]}
-                      style={{ '--sep-inset': '3.5rem' }}
-                    >
-                      <SetRow
-                        ex={ex()}
-                        set={set}
-                        i={i()}
-                        j={j()}
-                        label={setLabel(ex().sets, j())}
-                        onOpen={() => focusSet(i(), j())}
-                      />
-                    </SwipeRow>
-                  }
-                >
-                  <SetEditor
-                    set={set}
-                    i={i()}
-                    j={j()}
-                    label={setLabel(ex().sets, j())}
-                    onDelete={() => deleteSet(j())}
-                  />
-                </Show>
-              )}
-            </For>
-          </div>
-        </Show>
-
-        <div class="mt-3 flex gap-2">
-          <button type="button" class="btn btn-tinted min-w-0 flex-1" onClick={() => addSet(i())}>
-            <Plus size={18} strokeWidth={2.5} /> Add Set
-            <Show when={addSetPreview(i())}>
-              {(copy) => <span class="num truncate font-normal opacity-80">· {describeCopy(copy())}</span>}
-            </Show>
-          </button>
-          <button type="button" class="btn btn-gray shrink-0" onClick={() => addWarmup(i())}>
-            <Plus size={18} strokeWidth={2.5} /> Warm-up
-          </button>
-        </div>
-
-        <Show when={allDone() && focused() === -1}>
-          <div class="anim-pop mt-4">
-            <Show
-              when={nextExercise()}
-              fallback={
-                <button type="button" class="btn btn-lg btn-primary btn-block" onClick={() => props.onFinish()}>
-                  <Check size={20} strokeWidth={2.75} /> {draft().mode === 'edit' ? 'Save Changes' : 'Finish Workout'}
-                </button>
-              }
-            >
-              <button type="button" class="btn btn-lg btn-primary btn-block" onClick={() => focusExercise(i() + 1)}>
-                Next: <span class="truncate">{nextExercise().name || 'exercise'}</span>{' '}
-                <ArrowRight size={20} strokeWidth={2.5} />
-              </button>
-            </Show>
-          </div>
-        </Show>
-
-        <Show when={nextExercise()}>
-          <div class="group mt-6">
-            <div class="row">
-              <span class="min-w-0 flex-1">
-                Superset with Next
-                <span class="t-foot block truncate text-label-2">
-                  Alternate sets with {nextExercise().name || 'the next exercise'}
-                </span>
-              </span>
-              <Switch
-                label="Superset with next exercise"
-                checked={groupMembers(i()).includes(i() + 1)}
-                onChange={(on) => (on ? linkWithNext(i()) : unlinkNext(i()))}
-              />
+        <Show when={!choosing()}>
+          <Show when={ex().sets.length}>
+            <div class="group mt-4" role="list" aria-label="Sets">
+              <For each={ex().sets}>
+                {(set, j) => (
+                  <Show
+                    when={focused() === j()}
+                    fallback={
+                      <SwipeRow
+                        actions={[{ label: 'Delete', icon: Trash2, tone: 'bad', onAction: () => deleteSet(j()) }]}
+                        style={{ '--sep-inset': '3.5rem' }}
+                      >
+                        <SetRow
+                          ex={ex()}
+                          set={set}
+                          i={i()}
+                          j={j()}
+                          label={setLabel(ex().sets, j())}
+                          onOpen={() => focusSet(i(), j())}
+                        />
+                      </SwipeRow>
+                    }
+                  >
+                    <SetEditor
+                      set={set}
+                      i={i()}
+                      j={j()}
+                      label={setLabel(ex().sets, j())}
+                      reveal={reveal}
+                      onDelete={() => deleteSet(j())}
+                    />
+                  </Show>
+                )}
+              </For>
             </div>
+          </Show>
+
+          <div class="mt-3 flex gap-2">
+            <button type="button" class="btn btn-tinted min-w-0 flex-1" onClick={() => addSet(i())}>
+              <Plus size={18} strokeWidth={2.5} /> Add Set
+              <Show when={addSetPreview(i())}>
+                {(copy) => <span class="num truncate font-normal opacity-80">· {describeCopy(copy())}</span>}
+              </Show>
+            </button>
+            <button type="button" class="btn btn-gray shrink-0" onClick={() => addWarmup(i())}>
+              <Plus size={18} strokeWidth={2.5} /> Warm-up
+            </button>
           </div>
+
+          <Show when={allDone() && focused() === -1}>
+            <div class="anim-pop mt-4">
+              <Show
+                when={nextExercise()}
+                fallback={
+                  <button type="button" class="btn btn-lg btn-primary btn-block" onClick={() => props.onFinish()}>
+                    <Check size={20} strokeWidth={2.75} /> {draft().mode === 'edit' ? 'Save Changes' : 'Finish Workout'}
+                  </button>
+                }
+              >
+                <button type="button" class="btn btn-lg btn-primary btn-block" onClick={() => focusExercise(i() + 1)}>
+                  Next: <span class="truncate">{nextExercise().name || 'exercise'}</span>{' '}
+                  <ArrowRight size={20} strokeWidth={2.5} />
+                </button>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={nextExercise()}>
+            <div class="group mt-6">
+              <div class="row">
+                <span class="min-w-0 flex-1">
+                  Superset with Next
+                  <span class="t-foot block truncate text-label-2">
+                    Alternate sets with {nextExercise().name || 'the next exercise'}
+                  </span>
+                </span>
+                <Switch
+                  label="Superset with next exercise"
+                  checked={groupMembers(i()).includes(i() + 1)}
+                  onChange={(on) => (on ? linkWithNext(i()) : unlinkNext(i()))}
+                />
+              </div>
+            </div>
+          </Show>
         </Show>
       </section>
     </Show>
@@ -1042,7 +1108,7 @@ function SetEditor(props) {
   return (
     <div
       role="listitem"
-      ref={(el) => queueMicrotask(() => el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))}
+      ref={(el) => props.reveal?.(el)}
       // Margins keep it clear of the sticky header and the rest timer when scrolled into view.
       class="anim-pop scroll-mt-36 scroll-mb-36 bg-card px-4 pt-3 pb-4"
       style={{ '--sep-inset': '0px' }}
@@ -1260,6 +1326,7 @@ function DateTimeRow(props) {
         aria-label={props.label}
         value={local()}
         min={props.min ? toLocalInput(props.min) : undefined}
+        max={toLocalInput(Date.now())} // not in the future (iOS ignores it: lib/session.js checks too)
         onClick={(e) => {
           try {
             e.currentTarget.showPicker?.(); // a click on a desktop browser only focuses the field
@@ -1399,6 +1466,11 @@ function ExerciseSheet(props) {
         </Show>
 
         <div class="group mt-6" style={{ '--sep-inset': '3.25rem' }}>
+          <Show when={ex().name}>
+            <button type="button" class={item} onClick={() => run(props.onChange)}>
+              <Replace size={20} class="w-6 text-accent" /> Change Exercise
+            </button>
+          </Show>
           <button
             type="button"
             class={item}

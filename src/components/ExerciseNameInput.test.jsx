@@ -57,6 +57,36 @@ describe('ExerciseNameInput', () => {
     expect(v.onCommit).toHaveBeenCalledTimes(1);
   });
 
+  it('empties with the clear button, without ending', () => {
+    const v = mount();
+    const clear = () => v.input.parentElement.querySelector('button[aria-label=Clear]');
+    expect(clear()).toBeNull(); // not until you're in it with something typed
+    v.input.dispatchEvent(new Event('focus'));
+    expect(clear()).toBeNull();
+    v.input.value = 'Lift 2';
+    v.input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    pointerDown(clear()); // inside: not a tap away
+    clear().click();
+    expect(v.value()).toBe('');
+    expect(v.onCommit).not.toHaveBeenCalled();
+    expect(v.options().length).toBe(30); // the list is back
+  });
+
+  it('carries on when a quick pick ([data-name-edit]) is tapped', () => {
+    const v = mount();
+    const picks = document.createElement('div');
+    picks.dataset.nameEdit = '';
+    const pick = document.createElement('button');
+    picks.append(pick);
+    document.body.append(picks);
+    v.input.dispatchEvent(new Event('focus'));
+    pointerDown(pick);
+    v.input.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: pick }));
+    expect(v.onCommit).not.toHaveBeenCalled();
+    pointerDown(v.outside);
+    expect(v.onCommit).toHaveBeenCalledTimes(1);
+  });
+
   it('commits on Enter', () => {
     const v = mount();
     v.input.dispatchEvent(new Event('focus'));

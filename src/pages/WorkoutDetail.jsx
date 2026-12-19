@@ -2,7 +2,7 @@ import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
 import { A, useNavigate, useParams } from '@solidjs/router';
 import { ChevronRight, PartyPopper, Repeat, SearchX, Share, Trash2, TriangleAlert, Trophy } from 'lucide-solid';
 import { api } from '../lib/api';
-import { deleteWorkout, itemExerciseId, progression, saveWorkout, workoutList } from '../lib/data';
+import { deleteWorkout, demoOf, itemExerciseId, progression, saveWorkout, workoutList } from '../lib/data';
 import {
   formatDay,
   formatDistance,
@@ -26,6 +26,7 @@ import { distanceUnit, unit } from '../lib/prefs';
 import { describeRecords } from '../lib/records';
 import { draft, editWorkout, repeatWorkout } from '../lib/session';
 import { toast, undoable } from '../lib/toast';
+import { DemoThumb } from '../components/Demo';
 import { useStart } from '../components/StartSheet';
 import { ConfirmSheet, EmptyState, PageHeader, PrTag, Spinner, StatRow } from '../components/ui';
 import { useBack } from '../lib/nav';
@@ -279,6 +280,7 @@ export default function WorkoutDetail() {
                     <Show when={label()}>
                       <span class="pill pill-accent">{label()}</span>
                     </Show>
+                    <DemoThumb id={demoOf(item.exercise_name)} class="size-9" />
                     <h2 class="t-headline min-w-0 flex-1 truncate">{item.exercise_name}</h2>
                     <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
                   </A>

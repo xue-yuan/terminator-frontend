@@ -1,13 +1,13 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { A, useNavigate } from '@solidjs/router';
 import { BatteryLow, CalendarRange, ChevronRight, Dumbbell, Play, TrendingDown } from 'lucide-solid';
-import { summary, workoutList } from '../lib/data';
+import { demoOf, summary, workoutList } from '../lib/data';
 import { addDays, startOfWeek } from '../lib/dates';
 import { recapWasSeen } from '../lib/prefs';
 import { openRecapAt } from './Recap';
-import { describeTarget, formatClock, formatDay, plural, setCount } from '../lib/format';
+import { describeTarget, formatDay, plural, setCount } from '../lib/format';
 import { useNow } from '../lib/now';
-import { completedSetCount, draft, elapsedSeconds } from '../lib/session';
+import { clockText, completedSetCount, draft, isLive } from '../lib/session';
 import {
   currentDeload,
   deloadSuggestion,
@@ -23,6 +23,7 @@ import {
 import { toast } from '../lib/toast';
 import { confirmDiscard, useStart } from '../components/StartSheet';
 import { EmptyState, PageHeader, SectionTitle, StatRow } from '../components/ui';
+import { DemoThumb } from '../components/Demo';
 import ExerciseNumber from '../components/ExerciseNumber';
 import MuscleBars from '../components/MuscleBars';
 import WeekStrip from '../components/WeekStrip';
@@ -115,22 +116,21 @@ export default function Home() {
 
 function InProgress(props) {
   const now = useNow();
-  const editing = () => draft().mode === 'edit';
   return (
     <>
       <SectionTitle>In Progress</SectionTitle>
       <div class="card p-4">
         <p class="t-foot flex items-center gap-1.5 font-semibold text-accent">
-          <Show when={!editing()}>
+          <Show when={isLive()} fallback={clockText()}>
             <span class="h-2 w-2 animate-pulse rounded-full bg-accent" />
+            Live
           </Show>
-          {editing() ? 'Editing' : 'Live'}
         </p>
         <p class="t-title2 mt-0.5 truncate">{draft().name || 'Workout'}</p>
         <p class="t-sub text-label-2">
-          {/* An edit of a logged workout has no clock running. */}
-          <Show when={!editing()}>
-            <span class="num">{(now(), formatClock(elapsedSeconds()))}</span> ·{' '}
+          {/* Only a workout timed live has a clock running (not an edit or a past one). */}
+          <Show when={isLive()}>
+            <span class="num">{(now(), clockText())}</span> ·{' '}
           </Show>
           {plural(completedSetCount(), 'set')} logged
         </p>
@@ -211,8 +211,9 @@ function UpNext(props) {
         </div>
         <For each={props.day.exercises} fallback={<p class="row text-label-2">No exercises in this day.</p>}>
           {(ex, i) => (
-            <div class="row" style={{ '--sep-inset': '3.25rem' }}>
+            <div class="row !py-2" style={{ '--sep-inset': '6.25rem' }}>
               <ExerciseNumber exercises={props.day.exercises} index={i()} />
+              <DemoThumb id={demoOf(ex.exercise_name)} class="size-9" />
               <span class="min-w-0 flex-1 truncate">{ex.exercise_name}</span>
               <span class="num row-value t-sub">{describeTarget(ex)}</span>
             </div>

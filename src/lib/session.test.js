@@ -497,10 +497,53 @@ describe('when a new workout ended', () => {
   });
 
   it('clearing the end of a live workout makes it live again', () => {
-    s.setEndTime(new Date(Date.now() + 60_000).toISOString());
+    s.updateDraft('startedAt', new Date(Date.now() - 3600 * 1000).toISOString());
+    s.setEndTime(new Date(Date.now() - 60_000).toISOString());
     expect(s.isLive()).toBe(false);
+    expect(s.clockText()).toBe('Logged workout');
     s.setEndTime(null);
     expect(s.isLive()).toBe(true);
+    expect(s.clockText()).toMatch(/^1:00:0\d$/);
+  });
+
+  it("won't start or end in the future", () => {
+    const later = new Date(Date.now() + 3600 * 1000).toISOString();
+    const start = s.draft().startedAt;
+    expect(s.setStartTime(later)).toMatch(/future/);
+    expect(s.setEndTime(later)).toMatch(/future/);
+    expect(s.draft()).toMatchObject({ startedAt: start, endedAt: null });
+    // Nor by moving the start, which takes the end along.
+    s.setStartTime(new Date(Date.now() - 2 * 3600 * 1000).toISOString());
+    s.setEndTime(new Date(Date.now() - 60_000).toISOString());
+    expect(s.setStartTime(new Date(Date.now() - 1800 * 1000).toISOString())).toMatch(/future/);
+  });
+});
+
+describe('a workout left open with nothing logged', () => {
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+  const comeBack = () => document.dispatchEvent(new Event('visibilitychange'));
+  beforeEach(() => {
+    s.discardDraft();
+    s.startWorkout({ planDay: squatDay(1) });
+  });
+
+  it('goes away once it has been open for hours', () => {
+    s.updateDraft('startedAt', hoursAgo(5));
+    comeBack();
+    expect(s.draft()).toBeNull();
+  });
+
+  it('stays while it is a past workout being logged (start moved, or an end set)', () => {
+    expect(s.setStartTime(hoursAgo(26))).toBeNull();
+    comeBack();
+    expect(s.draft()).not.toBeNull();
+
+    s.discardDraft();
+    s.startWorkout();
+    s.updateDraft('startedAt', hoursAgo(5));
+    expect(s.setEndTime(hoursAgo(4))).toBeNull();
+    comeBack();
+    expect(s.draft()).not.toBeNull();
   });
 });
 

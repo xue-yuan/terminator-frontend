@@ -2,6 +2,7 @@ import { createMemo, createRoot, createSignal } from 'solid-js';
 import { api, OfflineError } from './api';
 import { importBatches } from './backup';
 import { startOfDay } from './dates';
+import { knownDemo } from './demos';
 import { checkHighFives } from './highfives';
 import { updateUser } from './auth';
 import { refreshSpotifyStatus } from './spotify';
@@ -296,9 +297,9 @@ const derived = createRoot(() => {
     };
     for (const e of [...recentExercises(), ...exerciseList()]) {
       const entry = catalogByKey().get(exerciseKey(e.name));
-      add({ name: e.name, zh: entry?.zh, aka: entry?.aka, mine: true });
+      add({ name: e.name, zh: entry?.zh, aka: entry?.aka, demo: knownDemo(entry?.demo), mine: true });
     }
-    for (const e of catalog.data() ?? []) add({ name: e.name, zh: e.zh, aka: e.aka });
+    for (const e of catalog.data() ?? []) add({ name: e.name, zh: e.zh, aka: e.aka, demo: knownDemo(e.demo) });
     return out;
   });
 
@@ -368,8 +369,10 @@ export const exerciseByName = (name) => derived.byKey().get(exerciseKey(name)) ?
 export const recentExercises = derived.recentExercises;
 /** Name suggestions: your exercises (recent first), then the built-in library. */
 export const exerciseOptions = derived.exerciseOptions;
-/** The library's entry with this name ({ name, zh, aka, muscle_group }), if any. */
+/** The library's entry with this name ({ name, zh, aka, muscle_group, demo }), if any. */
 export const catalogEntry = (name) => derived.catalogByKey().get(exerciseKey(name)) ?? null;
+/** The demo animation (its id, see lib/demos.js) of the library's exercise with this name, if the app has it. */
+export const demoOf = (name) => knownDemo(catalogEntry(name)?.demo);
 /**
  * Sets of an exercise in workouts waiting to sync, except one workout (the
  * server's records don't include them yet). -> [{ weight, reps, kind, unit }]

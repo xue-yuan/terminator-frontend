@@ -50,8 +50,16 @@ beforeAll(async () => {
     { id: 'own', name: '下胸機械', muscle_group: null, times_performed: 1, last_performed_at: '2026-11-15T12:00:00Z' },
   ]);
   storage.save('cache:catalog', [
-    { id: 1, name: 'Decline Chest Press Machine', zh: '下斜推胸機', aka: '機械下胸 下胸機械', muscle_group: 'chest' },
-    { id: 2, name: 'Pec Deck', zh: '蝴蝶機夾胸', aka: '機械夾胸', muscle_group: 'chest' },
+    // A demo this app doesn't bundle (set by a newer one) is left out.
+    {
+      id: 1,
+      name: 'Decline Chest Press Machine',
+      zh: '下斜推胸機',
+      aka: '機械下胸 下胸機械',
+      muscle_group: 'chest',
+      demo: '9999',
+    },
+    { id: 2, name: 'Pec Deck', zh: '蝴蝶機夾胸', aka: '機械夾胸', muscle_group: 'chest', demo: '0596' },
   ]);
   data = await import('./data');
 });
@@ -64,11 +72,17 @@ describe('the exercise library', () => {
     expect(data.catalogEntry('下胸機械')).toBeNull(); // a name, not an alias
   });
 
+  it('shows how exercises are done when the app has the demo', () => {
+    expect(data.demoOf('pec deck')).toBe('0596');
+    expect(data.demoOf('Decline Chest Press Machine')).toBeNull();
+    expect(data.demoOf('下胸機械')).toBeNull();
+  });
+
   it('suggests your exercises (recent first), then the rest of the library', () => {
     expect(data.exerciseOptions()).toEqual([
-      { name: 'Pec Deck', zh: '蝴蝶機夾胸', aka: '機械夾胸', mine: true },
-      { name: '下胸機械', zh: undefined, aka: undefined, mine: true },
-      { name: 'Decline Chest Press Machine', zh: '下斜推胸機', aka: '機械下胸 下胸機械' },
+      { name: 'Pec Deck', zh: '蝴蝶機夾胸', aka: '機械夾胸', demo: '0596', mine: true },
+      { name: '下胸機械', zh: undefined, aka: undefined, demo: null, mine: true },
+      { name: 'Decline Chest Press Machine', zh: '下斜推胸機', aka: '機械下胸 下胸機械', demo: null },
     ]);
   });
 

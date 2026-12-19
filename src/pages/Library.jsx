@@ -2,17 +2,29 @@ import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
 import { ChevronRight, CloudOff, Plus, Search, ShieldCheck, Trash2, TriangleAlert } from 'lucide-solid';
 import { isAdmin } from '../lib/auth';
 import { addToLibrary, catalog, refreshAll, removeFromLibrary, saveLibraryEntry } from '../lib/data';
+import { DEMOS, knownDemo } from '../lib/demos';
 import { LOG_TYPES, matchesQuery, MUSCLE_GROUPS } from '../lib/exercises';
 import { plural } from '../lib/format';
 import { online } from '../lib/network';
 import { toast } from '../lib/toast';
+import { DemoPicker, DemoThumb } from '../components/Demo';
 import MusclePicker from '../components/MusclePicker';
 import { SwipeRow } from '../components/SwipeRow';
-import { ConfirmSheet, EmptyState, PageHeader, Section, Segmented, Sheet, Spinner } from '../components/ui';
+import {
+  ConfirmSheet,
+  EmptyState,
+  PageHeader,
+  SearchInput,
+  Section,
+  Segmented,
+  Sheet,
+  Spinner,
+} from '../components/ui';
 
 /**
  * The built-in exercise library (admins only): the suggestions everyone gets
- * when naming an exercise, with a Chinese name, other names and a muscle group.
+ * when naming an exercise, with a Chinese name, other names, a muscle group and
+ * a demo of how it's done.
  */
 export default function Library() {
   const [query, setQuery] = createSignal('');
@@ -94,17 +106,13 @@ export default function Library() {
               </Show>
             }
           >
-            <label class="relative mt-3 block">
-              <Search size={18} class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-label-2" />
-              <input
-                type="search"
-                class="field h-10 bg-fill pl-9"
-                placeholder="Search in English or 中文"
-                aria-label="Search the library"
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
-              />
-            </label>
+            <SearchInput
+              class="mt-3"
+              placeholder="Search in English or 中文"
+              label="Search the library"
+              value={query()}
+              onInput={setQuery}
+            />
 
             <div
               class="no-scrollbar -mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4"
@@ -154,8 +162,10 @@ export default function Library() {
                       <SwipeRow
                         fullSwipe={false}
                         actions={[{ label: 'Delete', icon: Trash2, tone: 'bad', onAction: () => setRemoving(entry) }]}
+                        style={{ '--sep-inset': '4.25rem' }}
                       >
                         <button type="button" class="row row-tap w-full text-left" onClick={() => setEditing(entry)}>
+                          <DemoThumb id={knownDemo(entry.demo)} />
                           <span class="min-w-0 flex-1">
                             <span class="block truncate">{entry.name}</span>
                             <Show when={entry.zh || entry.aka}>
@@ -208,7 +218,7 @@ export default function Library() {
   );
 }
 
-const BLANK = { name: '', zh: '', aka: '', muscle_group: null, log_type: 'reps' };
+const BLANK = { name: '', zh: '', aka: '', muscle_group: null, log_type: 'reps', demo: null };
 
 /** Add or edit one library entry. `entry`: null (closed), {} (new) or the entry. */
 function EntrySheet(props) {
@@ -216,6 +226,7 @@ function EntrySheet(props) {
   // What the sheet shows: kept while it slides away after `entry` went null.
   const [shown, setShown] = createSignal({});
   const [busy, setBusy] = createSignal(false);
+  const [picking, setPicking] = createSignal(false); // the demo picker is open
   const isNew = () => !shown().id;
   createEffect(
     on(
@@ -229,7 +240,10 @@ function EntrySheet(props) {
           aka: entry.aka ?? '',
           muscle_group: entry.muscle_group ?? null,
           log_type: entry.log_type ?? 'reps',
+          // One this app doesn't bundle (from a newer one) stays as it is unless another is picked.
+          demo: entry.demo ?? null,
         });
+        setPicking(false);
       },
     ),
   );
@@ -246,6 +260,7 @@ function EntrySheet(props) {
       aka: f.aka.trim() || null,
       muscle_group: f.muscle_group,
       log_type: f.log_type,
+      demo: f.demo,
     };
     setBusy(true);
     try {
@@ -303,6 +318,41 @@ function EntrySheet(props) {
           onChange={(v) => set('log_type', v)}
         />
         <p class="group-footer">{LOG_TYPES.find(([key]) => key === form().log_type)?.[2]}</p>
+
+        <p class="group-header">Demo</p>
+        <div class="group">
+          <button
+            type="button"
+            class="row row-tap"
+            aria-expanded={picking()}
+            disabled={busy()}
+            onClick={() => setPicking(!picking())}
+          >
+            <DemoThumb id={knownDemo(form().demo)} />
+            <span class={`min-w-0 flex-1 truncate ${form().demo ? '' : 'text-label-2'}`}>
+              {form().demo ? (DEMOS[form().demo] ?? `Demo ${form().demo}`) : 'None'}
+            </span>
+            <ChevronRight
+              size={17}
+              class={`-mr-1 shrink-0 text-label-3 transition-transform ${picking() ? 'rotate-90' : ''}`}
+            />
+          </button>
+        </div>
+        <Show
+          when={picking()}
+          fallback={<p class="group-footer">An animation of how it's done, shown wherever the exercise is.</p>}
+        >
+          <div class="mt-3">
+            <DemoPicker
+              value={form().demo}
+              disabled={busy()}
+              onPick={(id) => {
+                set('demo', id);
+                setPicking(false);
+              }}
+            />
+          </div>
+        </Show>
 
         <button type="submit" class="btn btn-lg btn-primary btn-block mt-6" aria-busy={busy()} disabled={busy()}>
           {isNew() ? 'Add to Library' : 'Save'}

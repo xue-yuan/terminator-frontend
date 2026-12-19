@@ -17,6 +17,7 @@ export const THEMES = [
   ['milktea', 'Milk Tea'],
   ['midnight', 'Midnight'],
   ['christmas', 'Christmas'],
+  ['cyberpunk', 'Cyberpunk'],
 ];
 const known = (id) => THEMES.some(([key]) => key === id);
 

@@ -8,7 +8,7 @@ import { pageIn, slideAwayRight } from '../lib/motion';
 import { backTarget, isTabRoot, markStart, provideNavigate, useArrivals, useBack } from '../lib/nav';
 import { useNow } from '../lib/now';
 import { restProgress, restRemaining } from '../lib/rest';
-import { completedSetCount, draft, elapsedSeconds } from '../lib/session';
+import { clockText, completedSetCount, draft, isLive } from '../lib/session';
 import { applyUpdate, dismissUpdate, needRefresh } from '../lib/updates';
 import { confirmDiscard, DiscardSheet, StartSheet, useStart } from './StartSheet';
 import { SwipeRow } from './SwipeRow';
@@ -125,7 +125,7 @@ function TabBar() {
       </div>
       <button
         type="button"
-        class="pointer-events-auto flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_0.5px_0_rgb(255_255_255/0.35),var(--glass-shadow)] transition-transform duration-200 active:scale-90"
+        class="fab pointer-events-auto flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent shadow-[inset_0_0.5px_0_rgb(255_255_255/0.35),var(--glass-shadow)] transition-transform duration-200 active:scale-90"
         aria-label={draft() ? 'Resume workout' : 'Start workout'}
         onClick={openSheet}
       >
@@ -144,7 +144,6 @@ function MiniPlayer() {
   // Swipe it left to throw the workout away (after asking), like a notification.
   const now = useNow(1000);
   const resting = () => restRemaining() != null;
-  const editing = () => draft().mode === 'edit';
   return (
     <div class="pointer-events-auto relative mx-auto max-w-xl px-4 pb-2.5">
       <div class="glass anim-slide-up overflow-hidden rounded-[1.75rem]">
@@ -167,17 +166,14 @@ function MiniPlayer() {
           >
             <span class="min-w-0 flex-1">
               <span class="flex items-center gap-1.5 truncate text-[15px] font-semibold">
-                <Show when={!editing()}>
+                <Show when={isLive()}>
                   <span class="h-2 w-2 shrink-0 animate-pulse rounded-full bg-accent" />
                 </Show>
                 <span class="truncate">{draft().name || 'Workout'}</span>
               </span>
               <span class="t-foot block truncate text-label-2">
-                {/* An edit of a logged workout has no clock running. */}
-                <Show when={!editing()} fallback="Editing">
-                  <span class="num">{(now(), formatClock(elapsedSeconds()))}</span>
-                </Show>{' '}
-                · {plural(completedSetCount(), 'set')}
+                {/* Only a workout timed live has a clock running (not an edit or a past one). */}
+                <span class="num">{(now(), clockText())}</span> · {plural(completedSetCount(), 'set')}
               </span>
             </span>
             <Show when={resting()} fallback={<ChevronUp size={22} class="shrink-0 text-label-3" />}>

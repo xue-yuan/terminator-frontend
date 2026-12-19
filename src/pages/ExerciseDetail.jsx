@@ -6,6 +6,7 @@ import {
   bodyWeightList,
   catalogEntry,
   deleteExercise,
+  demoOf,
   exerciseById,
   exerciseByName,
   exerciseOnServer,
@@ -18,6 +19,7 @@ import {
   saveExercise,
 } from '../lib/data';
 import { groupAfterRename, LOG_TYPES, muscleLabel } from '../lib/exercises';
+import { DemoCard } from '../components/Demo';
 import {
   formatClock,
   formatDay,
@@ -225,6 +227,10 @@ export default function ExerciseDetail() {
           </Show>
         }
       />
+
+      <Show when={demoOf(displayName())}>
+        {(id) => <DemoCard id={id()} name={displayName()} zh={catalogEntry(displayName())?.zh} class="mt-3" />}
+      </Show>
 
       <Show
         when={sessions().length}

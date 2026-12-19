@@ -1,14 +1,15 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { A } from '@solidjs/router';
-import { ChevronRight, Dumbbell, Search, Trash2 } from 'lucide-solid';
-import { catalogEntry, deleteExercise, exerciseList, muscleOf } from '../lib/data';
+import { ChevronRight, Dumbbell, Trash2 } from 'lucide-solid';
+import { catalogEntry, deleteExercise, demoOf, exerciseList, muscleOf } from '../lib/data';
 import { matchesQuery, MUSCLE_GROUPS, muscleLabel } from '../lib/exercises';
 import { formatClock, formatDistance, formatWeight, isTimedSet, plural, timeAgo, workingSets } from '../lib/format';
 import { distanceUnit } from '../lib/prefs';
 import { online } from '../lib/network';
 import { toast } from '../lib/toast';
+import { DemoThumb } from '../components/Demo';
 import { SwipeRow } from '../components/SwipeRow';
-import { ConfirmSheet, EmptyState, LogTabs, PageHeader } from '../components/ui';
+import { ConfirmSheet, EmptyState, LogTabs, PageHeader, SearchInput } from '../components/ui';
 
 /** Heaviest set of a session, e.g. "100 kg × 5", or "12 reps" for bodyweight. */
 function topSet(sets, unit) {
@@ -39,7 +40,13 @@ export default function Exercises() {
   const [deleting, setDeleting] = createSignal(null);
   const all = createMemo(() =>
     exerciseList()
-      .map((e) => ({ ...e, zh: catalogEntry(e.name)?.zh, aka: catalogEntry(e.name)?.aka, muscle: muscleOf(e) }))
+      .map((e) => ({
+        ...e,
+        zh: catalogEntry(e.name)?.zh,
+        aka: catalogEntry(e.name)?.aka,
+        demo: demoOf(e.name),
+        muscle: muscleOf(e),
+      }))
       .sort(byRecency),
   );
   const groups = createMemo(() => MUSCLE_GROUPS.filter(([key]) => all().some((e) => e.muscle === key)));
@@ -75,17 +82,7 @@ export default function Exercises() {
           </div>
         }
       >
-        <label class="relative mt-3 block">
-          <Search size={18} class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-label-2" />
-          <input
-            type="search"
-            class="field h-10 bg-fill pl-9"
-            placeholder="Search"
-            aria-label="Search exercises"
-            value={query()}
-            onInput={(e) => setQuery(e.currentTarget.value)}
-          />
-        </label>
+        <SearchInput class="mt-3" label="Search exercises" value={query()} onInput={setQuery} />
 
         <Show when={groups().length > 1}>
           <div
@@ -131,7 +128,8 @@ export default function Exercises() {
                   .filter(Boolean)
                   .join(' · ');
               const row = (
-                <A href={`/exercises/${e.id}`} class="row row-tap">
+                <A href={`/exercises/${e.id}`} class="row row-tap" style={{ '--sep-inset': '4.25rem' }}>
+                  <DemoThumb id={e.demo} />
                   <div class="min-w-0 flex-1">
                     <p class="truncate">{e.name}</p>
                     <p class="t-foot truncate text-label-2">{subtitle()}</p>
@@ -154,6 +152,7 @@ export default function Exercises() {
                   <SwipeRow
                     fullSwipe={false}
                     actions={[{ label: 'Delete', icon: Trash2, tone: 'bad', onAction: () => setDeleting(e) }]}
+                    style={{ '--sep-inset': '4.25rem' }}
                   >
                     {row}
                   </SwipeRow>

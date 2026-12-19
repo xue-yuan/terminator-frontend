@@ -1,7 +1,7 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { A } from '@solidjs/router';
-import { Check, ChevronLeft, Info, TriangleAlert, Trophy, X } from 'lucide-solid';
+import { Check, ChevronLeft, Info, Search, TriangleAlert, Trophy, X } from 'lucide-solid';
 import { toasts } from '../lib/toast';
 import { reducedMotion } from '../lib/motion';
 import { useBack, useBackTarget } from '../lib/nav';
@@ -17,39 +17,121 @@ export function Logo(props) {
   );
 }
 
+/**
+ * The round ⓧ at the end of a text field that empties it, like iOS. It keeps the
+ * field focused (the keyboard stays up); place it in a relative box around the
+ * field, which needs room for it on the right (pr-9).
+ */
+export function ClearButton(props) {
+  return (
+    <button
+      type="button"
+      class="absolute top-1/2 right-1 z-10 flex size-9 -translate-y-1/2 items-center justify-center text-label-3 active:opacity-50"
+      aria-label={props.label ?? 'Clear'}
+      // Not on pointerdown: the field would lose focus (and the keyboard) first.
+      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => props.onClear()}
+    >
+      <span class="flex size-[18px] items-center justify-center rounded-full bg-label-3 text-bg">
+        <X size={11} strokeWidth={3.5} />
+      </span>
+    </button>
+  );
+}
+
+/** A search field with a clear button once something is typed. */
+export function SearchInput(props) {
+  return (
+    <label class={`relative block ${props.class ?? ''}`}>
+      <Search size={18} class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-label-2" />
+      <input
+        type="search"
+        class="field h-10 bg-fill pr-9 pl-9"
+        placeholder={props.placeholder ?? 'Search'}
+        aria-label={props.label}
+        autocomplete="off"
+        value={props.value}
+        onInput={(e) => props.onInput(e.currentTarget.value)}
+      />
+      <Show when={props.value}>
+        <ClearButton label="Clear search" onClear={() => props.onInput('')} />
+      </Show>
+    </label>
+  );
+}
+
 export const Spinner = (props) => <span class={`spinner ${props.class ?? ''}`} role="status" aria-label="Loading" />;
 
 /**
- * Page header: an optional back button and actions on a small bar, then the
- * large title (with a small line above it). Clears the status bar in standalone mode.
+ * Page header, like an iOS navigation bar with a large title: the back button
+ * and actions sit on a bar pinned to the top, then the large title (with a
+ * small line above it). Once the large title scrolls up under the bar, the bar
+ * turns to frosted glass and shows the title small in its middle. Clears the
+ * status bar in standalone mode.
  */
 export function PageHeader(props) {
   const back = useBack();
   useBackTarget(() => props.back);
+  const [compact, setCompact] = createSignal(false);
+  let bar;
+  let title;
+  onMount(() => {
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      if (bar && title) setCompact(title.getBoundingClientRect().bottom <= bar.getBoundingClientRect().bottom);
+    };
+    const schedule = () => (frame ||= requestAnimationFrame(check));
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    schedule(); // a page come back to may open scrolled down
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    });
+  });
+  // The bar is the page's child, not the header's: sticky stays within its parent.
   return (
-    <header class="mb-2" style={{ 'padding-top': 'calc(env(safe-area-inset-top) + 0.25rem)' }}>
-      <div class="-mx-2 flex min-h-11 items-center gap-1">
-        <Show when={props.back}>
-          <button
-            type="button"
-            class="flex h-11 min-w-0 items-center gap-0.5 pr-2 text-[17px] text-accent active:opacity-50"
-            onClick={() => back(props.back)}
-          >
-            <ChevronLeft size={28} strokeWidth={2.25} class="-mr-0.5 shrink-0" />
-            <span class="truncate">{props.backLabel ?? 'Back'}</span>
-          </button>
-        </Show>
-        <div class="flex-1" />
-        <div class="flex items-center gap-1 pr-0.5">{props.actions}</div>
+    <>
+      <div
+        ref={bar}
+        class="nav-bar sticky top-0 z-30 -mx-4 px-4"
+        data-compact={compact() ? '' : undefined}
+        style={{ 'padding-top': 'calc(env(safe-area-inset-top) + 0.25rem)' }}
+      >
+        <div class="relative -mx-2 flex min-h-11 items-center gap-1">
+          <Show when={props.back}>
+            <button
+              type="button"
+              class="relative z-10 flex h-11 min-w-0 items-center gap-0.5 pr-2 text-[17px] text-accent active:opacity-50"
+              onClick={() => back(props.back)}
+            >
+              <ChevronLeft size={28} strokeWidth={2.25} class="-mr-0.5 shrink-0" />
+              <span class="truncate">{props.backLabel ?? 'Back'}</span>
+            </button>
+          </Show>
+          <div class="flex-1" />
+          <div class="relative z-10 flex items-center gap-1 pr-0.5">{props.actions}</div>
+          {/* The title, small, once the large one is gone (screen readers have the large one). */}
+          <p class="nav-title t-headline" aria-hidden="true">
+            {props.title}
+          </p>
+        </div>
       </div>
-      <Show when={props.eyebrow}>
-        <p class="t-foot font-semibold tracking-wide text-label-2 uppercase">{props.eyebrow}</p>
-      </Show>
-      <h1 class="t-large break-words">{props.title}</h1>
-      <Show when={props.subtitle}>
-        <p class="t-sub mt-0.5 text-label-2">{props.subtitle}</p>
-      </Show>
-    </header>
+      <header class="mb-2">
+        <Show when={props.eyebrow}>
+          <p class="eyebrow t-foot font-semibold tracking-wide text-label-2 uppercase">{props.eyebrow}</p>
+        </Show>
+        <h1 ref={title} class="t-large break-words">
+          {props.title}
+        </h1>
+        <Show when={props.subtitle}>
+          <p class="t-sub mt-0.5 text-label-2">{props.subtitle}</p>
+        </Show>
+      </header>
+    </>
   );
 }
 
@@ -366,9 +448,8 @@ export function Sheet(props) {
           </button>
         </div>
       </div>
-      <div class="px-4 pt-1" style={{ 'padding-bottom': 'calc(env(safe-area-inset-bottom) + 1.25rem)' }}>
-        {props.children}
-      </div>
+      {/* The sheet floats above the home indicator (index.css), so no safe-area padding of its own. */}
+      <div class="px-4 pt-1 pb-5">{props.children}</div>
     </dialog>
   );
 }

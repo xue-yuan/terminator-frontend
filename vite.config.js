@@ -78,7 +78,8 @@ export default defineConfig({
       workbox: {
         // The plugin precaches manifest.webmanifest itself; globbing it too makes
         // Workbox reject the whole precache list (conflicting revisions).
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        // webp: the exercise demos (public/demos, ~3 MB), so they show offline too.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webp}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/health/],
         cleanupOutdatedCaches: true,

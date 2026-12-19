@@ -46,9 +46,12 @@ import { uuid } from './uuid';
 // Set fields are strings while editing so partial input like "72." survives.
 // `time` is "m:ss" (a plain number is seconds, or minutes for cardio); `distance` is in distanceUnit.
 // A workout started hours ago with nothing logged was left open by accident.
+// Not a past one being logged (its start moved, or an end set): its sets may still be to come.
 const STALE_MS = 4 * 3600 * 1000;
 const isStale = (d) =>
   d.mode === 'new' &&
+  !d.timeEdited &&
+  !d.endedAt &&
   !d.exercises.some((ex) => ex.sets.some((s) => s.done)) &&
   Date.now() - Date.parse(d.startedAt) > STALE_MS;
 
@@ -912,12 +915,22 @@ export function elapsedSeconds() {
   return Math.min(Math.round((Date.now() - Date.parse(d.startedAt)) / 1000), MAX_DURATION);
 }
 
-/** Move the start; an end moves with it, so the length stays the same. */
+/** What the clock line of a workout in progress says: the time so far while live. */
+export const clockText = () =>
+  isLive() ? formatClock(elapsedSeconds()) : state.draft?.mode === 'edit' ? 'Editing' : 'Logged workout';
+
+// The pickers go to the minute: the current one is still "now".
+const inFuture = (iso) => Date.parse(iso) > Date.now() + 60_000;
+
+/** Move the start; an end moves with it, so the length stays the same. Returns why it can't, or null once moved. */
 export function setStartTime(iso) {
   const d = state.draft;
+  if (inFuture(iso)) return "A workout can't start in the future";
   const shift = Date.parse(iso) - Date.parse(d.startedAt);
   const endedAt = d.endedAt ? new Date(Date.parse(d.endedAt) + shift).toISOString() : null;
+  if (endedAt && inFuture(endedAt)) return 'That would move its end into the future';
   setDraft({ startedAt: iso, endedAt, timeEdited: true });
+  return null;
 }
 
 /** Set when it ended (null: clear it). Returns why it can't be, or null once set. */
@@ -926,6 +939,7 @@ export function setEndTime(iso) {
     const seconds = (Date.parse(iso) - Date.parse(state.draft.startedAt)) / 1000;
     if (!(seconds > 0)) return 'It has to end after it starts';
     if (seconds > MAX_DURATION) return "A workout can't be longer than 24 hours";
+    if (inFuture(iso)) return "It can't end in the future";
   }
   setDraft('endedAt', iso);
   return null;

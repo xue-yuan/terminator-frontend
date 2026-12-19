@@ -25,12 +25,10 @@ import { online } from '../lib/network';
 import {
   celebrate,
   distanceUnit,
-  keepAwake,
   restSeconds,
   restSound,
   setCelebrate,
   setDistanceUnit,
-  setKeepAwake,
   setRestSeconds,
   setRestSound,
   setUnit,
@@ -45,7 +43,6 @@ import { connectSpotify, disconnectSpotify, spotifyStatus } from '../lib/spotify
 import { setTheme, theme } from '../lib/theme';
 import { toast } from '../lib/toast';
 import { BUILD, checkForUpdate } from '../lib/updates';
-import { wakeLockSupported } from '../lib/wakelock';
 import { Badge, CommunityTag, XpBar } from '../components/Achievement';
 import DataTransfer from '../components/DataTransfer';
 import { SwipeRow } from '../components/SwipeRow';
@@ -429,20 +426,6 @@ export default function Profile() {
       </Section>
 
       <Section title="App">
-        <div class="row">
-          <span class="flex-1">
-            Keep screen on
-            <span class="t-foot block text-label-2">
-              {wakeLockSupported() ? 'While logging a workout' : "This browser can't keep the screen on"}
-            </span>
-          </span>
-          <Switch
-            label="Keep screen on"
-            checked={keepAwake()}
-            onChange={setKeepAwake}
-            disabled={!wakeLockSupported()}
-          />
-        </div>
         <div class="row">
           <div class="min-w-0 flex-1">
             <Show when={!isStandalone()} fallback={<p>Installed on this device</p>}>
