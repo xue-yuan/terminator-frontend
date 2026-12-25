@@ -124,31 +124,64 @@ export function describeProblem(err) {
   return err.message;
 }
 
-export async function refreshPlayer() {
-  try {
-    setPlayer(simplify(await spotifyApi('/me/player')));
-    setProblem(null);
-  } catch (err) {
-    setProblem(describeProblem(err));
-  }
+// How soon to look again. Each look is a request that wakes the phone's radio,
+// so not on a fixed 5 s beat: right as the song playing ends (when the next one
+// shows up), at most PLAYING_POLL_MS apart to catch a skip or pause made elsewhere
+// (headphones, the Spotify app), and slower when nothing is playing. A tap on the
+// controls and coming back to the app look at once anyway.
+export const PLAYING_POLL_MS = 20_000;
+export const IDLE_POLL_MS = 30_000;
+
+/** Milliseconds until the next look, from what GET /me/player said. */
+export function nextPoll(state) {
+  if (!state?.item || !state.is_playing) return IDLE_POLL_MS;
+  const left = (state.item.duration_ms ?? 0) - (state.progress_ms ?? 0);
+  if (!(left > 0)) return PLAYING_POLL_MS;
+  return Math.min(PLAYING_POLL_MS, Math.max(1500, left + 1000)); // a moment after it ends
 }
 
-/** Keep the player fresh while `active()` and the page is visible (every 5 s). Call inside a component. */
+let pollIn = IDLE_POLL_MS;
+let pollAgain = null; // set while a player is on screen (usePlayer): schedules the next look
+
+export async function refreshPlayer() {
+  try {
+    const state = await spotifyApi('/me/player');
+    pollIn = nextPoll(state);
+    setPlayer(simplify(state));
+    setProblem(null);
+  } catch (err) {
+    pollIn = IDLE_POLL_MS;
+    setProblem(describeProblem(err));
+  }
+  pollAgain?.();
+}
+
+/** Keep the player fresh while `active()` and the page is visible (see nextPoll). Call inside a component. */
 export function usePlayer(active) {
   let timer = null;
-  const tick = () => {
-    if (active() && online() && document.visibilityState === 'visible') refreshPlayer();
+  const stop = () => {
+    clearTimeout(timer);
+    timer = null;
   };
-  createEffect(() => {
-    clearInterval(timer);
-    if (!active()) return;
-    tick();
-    timer = setInterval(tick, 5000);
-  });
-  document.addEventListener('visibilitychange', tick);
+  const showing = () => untrack(active) && document.visibilityState === 'visible';
+  const look = () => {
+    stop();
+    if (!showing()) return; // coming back to the app looks again
+    if (online()) refreshPlayer(); // which schedules the next look
+    else timer = setTimeout(look, IDLE_POLL_MS);
+  };
+  const again = () => {
+    stop();
+    if (showing()) timer = setTimeout(look, pollIn);
+  };
+  pollAgain = again;
+  createEffect(() => (active() ? look() : stop()));
+  const onVisibility = () => (document.visibilityState === 'visible' ? look() : stop());
+  document.addEventListener('visibilitychange', onVisibility);
   onCleanup(() => {
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', tick);
+    stop();
+    if (pollAgain === again) pollAgain = null;
+    document.removeEventListener('visibilitychange', onVisibility);
   });
 }
 

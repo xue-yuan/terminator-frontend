@@ -78,10 +78,14 @@ export function describeProgress(a, target) {
   return `${Math.floor(value).toLocaleString('en')} / ${Number(target).toLocaleString('en')}`;
 }
 
+/** An amount of a community total in its unit: "40", "1.2 t" (kg in), "5 km" (metres in). */
+export function describeAmount(a, amount) {
+  if (a.metric === 'team_volume_kg') return `${(Math.round(amount / 100) / 10).toLocaleString('en')} t`;
+  if (a.metric === 'team_distance_m') return `${(Math.round(amount / 100) / 10).toLocaleString('en')} km`;
+  return Math.floor(amount).toLocaleString('en');
+}
+
 /** Your part of a community total, in words ("yours: 40", "yours: 1.2 t"), or null for anything else. */
 export function describeOwn(a) {
-  if (a.own == null) return null;
-  if (a.metric === 'team_volume_kg') return `yours: ${(Math.round(a.own / 100) / 10).toLocaleString('en')} t`;
-  if (a.metric === 'team_distance_m') return `yours: ${(Math.round(a.own / 100) / 10).toLocaleString('en')} km`;
-  return `yours: ${Math.floor(a.own).toLocaleString('en')}`;
+  return a.own == null ? null : `yours: ${describeAmount(a, a.own)}`;
 }

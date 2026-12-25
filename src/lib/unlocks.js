@@ -4,12 +4,17 @@
 // anywhere else a toast says so, with a button to the Achievements page.
 // A title given by hand gets a card of its own (components/TitleGift.jsx) as
 // soon as the app opens, however long ago it was given.
+// The community's weekly goal, once reached, gets a moment too: once a week, for
+// everyone who trained that week (on the Workout Complete card when your
+// workout is the one that reaches it or joins it, otherwise a toast).
 
 import { createEffect, createRoot, createSignal, on } from 'solid-js';
 import { isGranted, unlocks } from './achievements';
 import { currentUser } from './auth';
-import { addFreshUnlocks, celebrating } from './celebrate';
-import { progression } from './data';
+import { addFreshUnlocks, celebrating, confetti } from './celebrate';
+import { progression, teamGoal } from './data';
+import { celebrate as celebrations } from './prefs';
+import { celebrationDue } from './team';
 import { plural } from './format';
 import { goTo } from './nav';
 import { loadPref, savePref } from './storage';
@@ -75,6 +80,42 @@ export function watchUnlocks() {
             toast(`${plural(rest.length, 'new title')}: ${rest.map((u) => u.tier.title).join(', ')}`, 'pr', {
               action: view,
             });
+        },
+      ),
+    ),
+  );
+}
+
+// ---- the weekly goal reached ---------------------------------------------------------
+
+// The week_start of the last reached goal celebrated, per account.
+const teamKey = () => `teamCelebrated:${currentUser()?.id}`;
+
+/** This week's (or last week's) reached goal has been celebrated: not again. */
+export function markTeamCelebrated(weekStart) {
+  const before = loadPref(teamKey(), null);
+  if (before === null || before < weekStart) savePref(teamKey(), weekStart);
+}
+
+/** Start watching (once, when the app starts). */
+export function watchTeamGoal() {
+  createRoot(() =>
+    createEffect(
+      on(
+        () => teamGoal.data(),
+        (goal) => {
+          if (!goal || !currentUser()) return;
+          const due = celebrationDue(goal, currentUser().id, loadPref(teamKey(), null));
+          if (!due) return;
+          markTeamCelebrated(due.week_start);
+          toast(
+            due.which === 'this'
+              ? `Goal reached together: ${goal.total} / ${plural(goal.target, 'workout')} this week`
+              : 'Last week’s goal was reached together',
+            'pr',
+            { action: { label: 'View', run: () => goTo('/community') } },
+          );
+          if (celebrations()) confetti({ volleys: 1 });
         },
       ),
     ),

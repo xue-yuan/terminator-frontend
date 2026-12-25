@@ -162,3 +162,50 @@ describe('up next, shuffle and repeat', () => {
     await flush();
   });
 });
+
+describe('how often it looks', () => {
+  const at = (progress, duration = 240_000, isPlaying = true) => ({
+    ...playing,
+    is_playing: isPlaying,
+    progress_ms: progress,
+    item: { ...playing.item, duration_ms: duration },
+  });
+
+  it('looks again right as the song ends, but at least every 20 s while playing', () => {
+    expect(s.nextPoll(at(235_000))).toBe(6000); // 5 s left: a moment after it ends
+    expect(s.nextPoll(at(239_900))).toBe(1500);
+    expect(s.nextPoll(at(10_000))).toBe(s.PLAYING_POLL_MS);
+    expect(s.nextPoll(playing)).toBe(s.PLAYING_POLL_MS); // no position given
+  });
+
+  it('looks less often when paused or when nothing is playing', () => {
+    expect(s.nextPoll(at(10_000, 240_000, false))).toBe(s.IDLE_POLL_MS);
+    expect(s.nextPoll(null)).toBe(s.IDLE_POLL_MS);
+  });
+
+  it('keeps looking on that schedule while the player is on screen, and stops after', async () => {
+    const { createRoot, createSignal } = await import('solid-js');
+    vi.useFakeTimers();
+    try {
+      routes['GET spotify:/me/player'] = () => json(200, at(235_000));
+      const looks = () => calls.filter((c) => c.key === 'GET spotify:/me/player').length;
+      const [active, setActive] = createSignal(true);
+      const dispose = createRoot((dispose) => {
+        s.usePlayer(active);
+        return dispose;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(looks()).toBe(1); // at once
+      await vi.advanceTimersByTimeAsync(5900);
+      expect(looks()).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(looks()).toBe(2); // as the song ended
+      setActive(false);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(looks()).toBe(2); // not while the bar is away
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

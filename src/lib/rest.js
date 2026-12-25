@@ -1,13 +1,15 @@
-import { createEffect, createRoot, createSignal, on } from 'solid-js';
+import { createEffect, createRoot, on } from 'solid-js';
+import { useSecondsOf } from './now';
 import { restSound } from './prefs';
 import { draft, stopRest } from './session';
 import { chime } from './sound';
 
 // The rest timer's clock, app-wide: it buzzes when rest is over and clears
 // itself a few seconds later on whichever page you are, not only the workout.
-const [now, setNow] = createSignal(Date.now());
-
+// It ticks once a second, as each second of the countdown turns (the bars
+// glide between ticks with a 1 s CSS transition), and not at all when not resting.
 const endsAt = () => (draft()?.restEndsAt ? Date.parse(draft().restEndsAt) : null);
+const now = createRoot(() => useSecondsOf(endsAt));
 
 /** Seconds of rest left (0 = over, shown briefly), or null when not resting. */
 export const restRemaining = () => {
@@ -23,17 +25,6 @@ export const restProgress = () => {
 };
 
 createRoot(() => {
-  let timer = null;
-  createEffect(() => {
-    const resting = endsAt() != null;
-    if (resting && !timer) {
-      setNow(Date.now());
-      timer = setInterval(() => setNow(Date.now()), 250);
-    } else if (!resting && timer) {
-      clearInterval(timer);
-      timer = null;
-    }
-  });
   createEffect(
     on(restRemaining, (left, prev) => {
       if (left !== 0 || !(prev > 0)) return;

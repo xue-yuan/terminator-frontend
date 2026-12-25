@@ -1,42 +1,17 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { A } from '@solidjs/router';
 import { Check, Hand, Users } from 'lucide-solid';
 import { OfflineError } from '../lib/api';
-import { community, feed, highFive, refreshAll, teamGoal } from '../lib/data';
+import { community, feed, highFive, progression, refreshAll, teamGoal } from '../lib/data';
+import { describeAmount, describeProgress, topTier } from '../lib/achievements';
+import { currentUser } from '../lib/auth';
+import { togetherTotals, weeklyTitles, weekState } from '../lib/team';
 import { addDays, startOfDay } from '../lib/dates';
 import { formatDay, formatTime, plural } from '../lib/format';
 import { toast } from '../lib/toast';
 import { Badge, CommunityTag } from '../components/Achievement';
+import Avatar, { AvatarStack } from '../components/Avatar';
 import { EmptyState, PageHeader, Section, Spinner } from '../components/ui';
-
-const initials = (name) =>
-  (name ?? '')
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0].toUpperCase())
-    .join('') || '?';
-
-// Avatar colours (iOS system colours), the same for someone every time.
-const COLORS = ['#ff9500', '#34c759', '#5856d6', '#ff2d55', '#007aff', '#af52de', '#30b0c7', '#a2845e'];
-
-/** Someone's initials in their colour; yours in the accent, as on the You tab. */
-function Avatar(props) {
-  return (
-    <span
-      class="flex shrink-0 items-center justify-center rounded-full font-semibold text-white"
-      classList={{ 'bg-gradient-to-br from-accent to-accent-2 !text-on-accent': !!props.you }}
-      style={{
-        background: props.you ? undefined : COLORS[props.id % COLORS.length],
-        width: `${props.size ?? 44}px`,
-        height: `${props.size ?? 44}px`,
-        'font-size': `${Math.round((props.size ?? 44) * 0.38)}px`,
-      }}
-      aria-hidden="true"
-    >
-      {initials(props.name)}
-    </span>
-  );
-}
 
 /**
  * Everyone who trains here: this week's goal for everyone together, who
@@ -70,6 +45,7 @@ export default function Community() {
       >
         <Show when={teamGoal.data()}>{(goal) => <Goal goal={goal()} byId={byId()} />}</Show>
         <Feed />
+        <Show when={progression.data()}>{(p) => <Together progress={p()} />}</Show>
 
         <Section
           title={plural(players().length, 'player')}
@@ -114,9 +90,9 @@ function Goal(props) {
       class="mt-2"
       title="This Week Together"
       footer={
-        g().weeks_reached
-          ? `You've been part of ${plural(g().weeks_reached, 'reached goal')}${g().streak > 1 ? `, ${g().streak} weeks in a row` : ''}. Reached goals earn community titles.`
-          : 'Train this week to be part of it. Reaching it together earns community titles.'
+        (g().weeks_reached
+          ? `You've been part of ${plural(g().weeks_reached, 'reached goal')}${g().streak > 1 ? `, ${g().streak} weeks in a row` : ''}. `
+          : '') + 'A week counts toward the community titles above when the goal is reached and you trained that week.'
       }
     >
       <div class="px-4 pt-3 pb-4">
@@ -152,20 +128,135 @@ function Goal(props) {
         </div>
         <Show when={g().trained.length}>
           <div class="mt-3 flex items-center gap-2">
-            <div class="flex -space-x-2">
-              <For each={g().trained.slice(0, 8)}>
-                {(id) => (
-                  <span class="rounded-full ring-2 ring-[var(--card)]">
-                    <Avatar id={id} name={props.byId.get(id)?.name} you={props.byId.get(id)?.you} size={28} />
-                  </span>
-                )}
-              </For>
-            </div>
+            <AvatarStack people={g().trained.map((id) => props.byId.get(id) ?? { id })} />
             <span class="t-foot text-label-2">{plural(g().trained.length, 'player')} trained this week</span>
           </div>
         </Show>
       </div>
+      <For each={weeklyTitles(progression.data(), g())}>{(row) => <WeeklyTitle row={row} goal={g()} />}</For>
     </Section>
+  );
+}
+
+/**
+ * A weekly community title still ahead: its next tier, how many weeks along,
+ * and what this week does for it.
+ */
+function WeeklyTitle(props) {
+  const a = () => props.row.achievement;
+  const state = () => weekState(props.goal, currentUser()?.id);
+  const unit = () => (a().id === 'team_streak' ? 'in a row' : props.row.need === 1 ? 'week' : 'weeks');
+  const note = () => {
+    const s = state();
+    if (a().id === 'full_house') {
+      const { full_house_needed: needed, full_house_here: here } = props.goal;
+      if (needed < 2) return { text: 'Once two or more people train regularly' };
+      if (here >= needed) return { text: 'Everyone’s here this week!', done: true };
+      return { text: `${here} of ${needed} here this week` };
+    }
+    if (a().id === 'team_streak') {
+      if (s === 'counted') return { text: 'This week keeps it going', done: true };
+      if (s === 'needs_all') return { text: 'Keeps going once the goal is reached' };
+      return {
+        text: props.goal.streak
+          ? 'Train this week to keep it going'
+          : 'Train in a week the goal is reached to start one',
+      };
+    }
+    if (s === 'counted') return { text: 'This week counts', done: true };
+    if (s === 'needs_you') return { text: 'Reached: train this week to count it' };
+    if (s === 'needs_all') return { text: 'You’re in · counts once it’s reached' };
+    return { text: 'Train in a week the goal is reached' };
+  };
+  return (
+    <A href="/achievements" class="row row-tap" style={{ '--sep-inset': '3.75rem' }}>
+      <Badge medal={props.row.tier.medal} icon={a().icon} size={32} />
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-medium">{props.row.tier.title}</span>
+        <span class="t-foot flex items-start gap-1 text-label-2" classList={{ '!text-accent': !!note().done }}>
+          <Show when={note().done}>
+            <Check size={12} strokeWidth={3} class="mt-[3px] shrink-0" />
+          </Show>
+          <span>{note().text}</span>
+        </span>
+      </span>
+      <span class="num t-foot shrink-0 text-right font-semibold text-label-2">
+        {props.row.have} / {props.row.need}
+        <span class="block font-normal">{unit()}</span>
+      </span>
+    </A>
+  );
+}
+
+/**
+ * Everyone's running totals (bench sets, tonnage...), each against its next
+ * community title, with your part of it and the part a title needs to be yours.
+ */
+function Together(props) {
+  const rows = () => togetherTotals(props.progress);
+  return (
+    <Show when={rows().length}>
+      <Section
+        title="Together So Far"
+        footer="Everything everyone has done since the start. A title comes once the total gets there and enough of it is yours."
+      >
+        <For each={rows()}>
+          {(row) => {
+            const a = () => row.achievement;
+            const enough = () => row.ownNeed == null || row.own >= row.ownNeed;
+            return (
+              <A href="/achievements" class="row row-tap items-start" style={{ '--sep-inset': '3.75rem' }}>
+                <Badge medal={topTier(a())?.medal} icon={a().icon} size={32} />
+                <span class="min-w-0 flex-1">
+                  <span class="flex items-baseline justify-between gap-3">
+                    <span class="min-w-0 truncate font-medium">{a().name}</span>
+                    <Show
+                      when={!row.done}
+                      fallback={
+                        <span class="t-foot inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent">
+                          <Check size={12} strokeWidth={3} /> Done
+                        </span>
+                      }
+                    >
+                      <span class="num t-foot shrink-0 font-semibold text-label-2">
+                        {describeProgress(a(), row.tier.target)}
+                      </span>
+                    </Show>
+                  </span>
+                  <span class="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-fill" role="presentation">
+                    <span
+                      class="block h-full rounded-full bg-accent transition-[width] duration-700 ease-ios"
+                      style={{ width: `${row.fraction * 100}%` }}
+                    />
+                  </span>
+                  <span class="t-foot mt-1 flex items-center gap-3 text-label-2">
+                    <span class="min-w-0 flex-1 truncate">{row.done ? row.tier.title : `Next: ${row.tier.title}`}</span>
+                    <span
+                      class="num inline-flex shrink-0 items-center gap-0.5"
+                      classList={{ 'text-accent': !row.done && enough() }}
+                    >
+                      <Show
+                        when={!row.done && !enough()}
+                        fallback={
+                          <>
+                            <Show when={!row.done}>
+                              <Check size={12} strokeWidth={3} />
+                            </Show>
+                            Your part {describeAmount(a(), row.own)}
+                          </>
+                        }
+                      >
+                        Your part {describeAmount(a(), row.own)} / {describeAmount(a(), row.ownNeed)}
+                      </Show>
+                    </span>
+                  </span>
+                </span>
+              </A>
+            );
+          }}
+        </For>
+      </Section>
+    </Show>
   );
 }
 

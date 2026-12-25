@@ -28,9 +28,12 @@ import {
   exerciseOptions,
   progression,
   recentExercises,
+  teamGoal,
   workoutList,
 } from '../lib/data';
 import { levelFor, workoutXp } from '../lib/achievements';
+import { currentUser } from '../lib/auth';
+import { stepTowards, teamStep } from '../lib/team';
 import { startOfWeek } from '../lib/dates';
 import { weekStreak } from '../lib/stats';
 import { exerciseKey, LOG_TYPES, POPULAR } from '../lib/exercises';
@@ -51,7 +54,7 @@ import {
 } from '../lib/format';
 import { enter, riseIn, slideAway } from '../lib/motion';
 import { useBack } from '../lib/nav';
-import { useNow } from '../lib/now';
+import { useNow, useSecondsOf } from '../lib/now';
 import { celebrate, unit as displayUnit, restSound, setDistanceUnit } from '../lib/prefs';
 import { chime, primeSound } from '../lib/sound';
 import { celebrateFinish, prepareCelebration } from '../lib/celebrate';
@@ -258,7 +261,13 @@ export default function Session() {
     setSheet(null);
     // A new workout gets confetti and a "Workout Complete" card instead of a toast.
     if (wasEdit || !celebrate()) toast(wasEdit ? 'Changes saved' : 'Workout saved', 'success');
-    else celebrateFinish(workout.id, { records, xp: earnedXp(workout) });
+    else {
+      // The goal as cached before this workout is uploaded, so it isn't counted in it yet.
+      const goal = teamGoal.data();
+      const step = teamStep(goal, workout, currentUser()?.id);
+      const team = step && { ...step, towards: stepTowards(progression.data(), goal, step) };
+      celebrateFinish(workout.id, { records, xp: earnedXp(workout), team });
+    }
     leave(() => navigate(`/workouts/${workout.id}`, { replace: true }));
   };
 
@@ -1030,7 +1039,10 @@ function Switch2(props) {
  * logs it; a chime marks the target (last time's) while it runs.
  */
 function SetTimer(props) {
-  const now = useNow(200);
+  // Ticks only while timing, as each second turns (stopwatchSeconds rounds, so at the half seconds).
+  const now = useSecondsOf(() =>
+    props.running && draft().stopwatch ? Date.parse(draft().stopwatch.startedAt) + 500 : null,
+  );
   const seconds = () => (now(), stopwatchSeconds());
   const target = () => {
     const ex = draft().exercises[props.i];
@@ -1051,6 +1063,7 @@ function SetTimer(props) {
   const start = () => {
     if (restSound()) primeSound(); // the target chime needs a tap to be allowed to play
     buzz();
+    chimed = false; // a new run chimes again (nothing ticks between runs to reset it)
     startStopwatch(props.i, props.j);
   };
   const stop = () => {
@@ -1084,7 +1097,7 @@ function SetTimer(props) {
       <Show when={target()}>
         <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-fill" aria-hidden="true">
           <div
-            class="h-full rounded-full bg-accent transition-[width] duration-200"
+            class="h-full rounded-full bg-accent transition-[width] duration-1000 ease-linear"
             style={{ width: `${Math.min(100, (seconds() / target()) * 100)}%` }}
           />
         </div>
@@ -1259,7 +1272,7 @@ function RestBar() {
       >
         <div
           class="absolute top-0 left-0 h-[3px] bg-accent"
-          style={{ width: `${restProgress() * 100}%`, transition: 'width 250ms linear' }}
+          style={{ width: `${restProgress() * 100}%`, transition: 'width 1s linear' }}
         />
         <div class="mx-auto flex max-w-xl items-center gap-2 px-4 py-2.5">
           <div class="flex-1">

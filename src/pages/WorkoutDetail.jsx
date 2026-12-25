@@ -1,6 +1,17 @@
-import { createResource, createSignal, For, onCleanup, Show } from 'solid-js';
+import { createResource, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { A, useNavigate, useParams } from '@solidjs/router';
-import { ChevronRight, PartyPopper, Repeat, SearchX, Share, Trash2, TriangleAlert, Trophy } from 'lucide-solid';
+import {
+  Check,
+  ChevronRight,
+  PartyPopper,
+  Repeat,
+  SearchX,
+  Share,
+  Trash2,
+  TriangleAlert,
+  Trophy,
+  Users,
+} from 'lucide-solid';
 import { api } from '../lib/api';
 import { deleteWorkout, demoOf, itemExerciseId, progression, saveWorkout, workoutList } from '../lib/data';
 import {
@@ -32,6 +43,8 @@ import { ConfirmSheet, EmptyState, PageHeader, PrTag, Spinner, StatRow } from '.
 import { useBack } from '../lib/nav';
 import { countUp, freshUnlocks, showCelebration, takeCelebration } from '../lib/celebrate';
 import { levelProgress } from '../lib/achievements';
+import { stepCounts } from '../lib/team';
+import { markTeamCelebrated } from '../lib/unlocks';
 import { Badge, XpBar } from '../components/Achievement';
 import { totalWorkouts, weekStreak, workoutsThisWeek } from '../lib/stats';
 import { fileDate } from '../lib/download';
@@ -70,6 +83,7 @@ function Celebration(props) {
         </p>
       </Show>
       <Show when={props.xp}>{(xp) => <XpGain xp={xp()} />}</Show>
+      <Show when={props.team}>{(team) => <TeamGain step={team()} />}</Show>
       <button
         type="button"
         class="btn btn-tinted btn-block celebrate-rise mt-4"
@@ -125,6 +139,62 @@ function XpGain(props) {
         <XpBar from={levelUp() ? 0 : before().fraction} fraction={after().fraction} delay={700} />
       </div>
     </div>
+  );
+}
+
+/**
+ * What the workout did for the community's weekly goal (lib/team.js teamStep,
+ * worked out from the goal before the workout was uploaded), filling its bar.
+ */
+function TeamGain(props) {
+  const s = () => props.step;
+  // Your workout reached it or joined it: this is the celebration (no toast later).
+  onMount(() => stepCounts(props.step) && markTeamCelebrated(props.step.week_start));
+  const line = () => {
+    if (s().reachedNow) return 'Your workout got everyone there!';
+    if (s().alreadyReached)
+      return s().joined ? 'Reached together, and now you’re part of it' : 'Reached together this week';
+    const left = s().target - s().total;
+    return `${plural(left, 'more workout')} from anyone reaches it`;
+  };
+  return (
+    <A
+      href="/community"
+      class="celebrate-rise mt-4 block border-t-[0.5px] border-separator pt-3 text-left active:opacity-60"
+      style={{ 'animation-delay': '700ms' }}
+    >
+      <div class="flex items-center justify-between gap-3">
+        <span class="t-foot flex items-center gap-1.5 font-semibold tracking-wide text-label-2 uppercase">
+          <Users size={14} /> This Week Together
+        </span>
+        <Show
+          when={s().reachedNow || s().alreadyReached}
+          fallback={
+            <span class="num t-foot font-semibold text-label-2">
+              {s().total} / {s().target}
+            </span>
+          }
+        >
+          <span class="pill pill-accent celebrate-level">
+            <Check size={12} strokeWidth={3} /> {s().total} / {s().target}
+          </span>
+        </Show>
+      </div>
+      <div class="mt-2">
+        <XpBar from={(s().total - 1) / s().target} fraction={s().total / s().target} delay={900} />
+      </div>
+      <p class="t-sub mt-1.5 font-medium">{line()}</p>
+      <Show when={s().towards}>
+        {(t) => (
+          <p class="t-foot mt-0.5 flex items-center gap-1.5 text-accent">
+            <Badge medal={t().tier.medal} icon={t().achievement.icon} size={16} />
+            <Show when={t().have < t().need} fallback={`Earns ${t().tier.title}`}>
+              <span class="num">{`${t().tier.title} · ${t().have} / ${t().need} weeks`}</span>
+            </Show>
+          </p>
+        )}
+      </Show>
+    </A>
   );
 }
 
@@ -228,7 +298,7 @@ export default function WorkoutDetail() {
         </Show>
 
         <Show when={fresh}>
-          <Celebration workout={w()} xp={celebration.xp} onShare={() => setSharing(true)} />
+          <Celebration workout={w()} xp={celebration.xp} team={celebration.team} onShare={() => setSharing(true)} />
         </Show>
 
         <div class="mt-3">

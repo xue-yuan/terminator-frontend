@@ -57,6 +57,46 @@ export const chime = () =>
     [1318.5, 0.16, 0.45, 0.4],
   ]);
 
+// Jingle Bells (James Lord Pierpont, 1857: public domain), the chorus's first
+// line, briskly: "Jingle bells, jingle bells, jingle all the way".
+const E5 = 659.25;
+const G5 = 783.99;
+const C5 = 523.25;
+const D5 = 587.33;
+const Q = 0.15; // a beat, in seconds
+const TUNE = [
+  [E5, 0, 1],
+  [E5, 1, 1],
+  [E5, 2, 2],
+  [E5, 4, 1],
+  [E5, 5, 1],
+  [E5, 6, 2],
+  [E5, 8, 1],
+  [G5, 9, 1],
+  [C5, 10, 1.5],
+  [D5, 11.5, 0.5],
+]; // [frequency, beat, beats]
+const END = 12; // the last "way", held over a C major chord
+
+/** The finish fanfare over the holidays (lib/season.js): Jingle Bells, as bells, with a sleigh bell on the beat. */
+export const jingleBells = () =>
+  play([
+    // Each note a bell: the note, and its octave, fainter and shorter, for the ring.
+    ...TUNE.flatMap(([f, beat, beats]) => [
+      [f, beat * Q, beats * Q + 0.12, 0.22],
+      [f * 2, beat * Q, beats * Q * 0.6 + 0.05, 0.04],
+    ]),
+    [E5, END * Q, 1.0, 0.26],
+    [C5, END * Q, 1.0, 0.12],
+    [G5, END * Q, 1.0, 0.1],
+    [E5 * 2, END * Q, 0.6, 0.05],
+    // The sleigh: a faint high jingle every other beat.
+    ...[0, 2, 4, 6, 8, 10, 12].flatMap((beat) => [
+      [3520, beat * Q, 0.07, 0.025],
+      [4186, beat * Q + 0.025, 0.06, 0.02],
+    ]),
+  ]);
+
 /** A workout finished: a quick rising C major arpeggio that rings out on top. */
 export const fanfare = () =>
   play([

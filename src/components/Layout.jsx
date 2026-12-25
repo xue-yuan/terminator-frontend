@@ -196,7 +196,7 @@ function MiniPlayer() {
             <Show when={resting()}>
               <span
                 class="absolute bottom-0 left-0 h-[3px] bg-accent"
-                style={{ width: `${restProgress() * 100}%`, transition: 'width 250ms linear' }}
+                style={{ width: `${restProgress() * 100}%`, transition: 'width 1s linear' }}
               />
             </Show>
           </button>

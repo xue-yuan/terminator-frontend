@@ -5,7 +5,7 @@ import { createAppHistory } from './lib/nav';
 import AppLayout, { UpdatePrompt } from './components/Layout';
 import TitleGift from './components/TitleGift';
 import { Toaster } from './components/ui';
-import { watchUnlocks } from './lib/unlocks';
+import { watchTeamGoal, watchUnlocks } from './lib/unlocks';
 import Achievements from './pages/Achievements';
 import Admin from './pages/Admin';
 import Body from './pages/Body';
@@ -47,6 +47,7 @@ function GuestOnly() {
 const appHistory = createAppHistory();
 // New titles get a word, wherever you are (lib/unlocks.js).
 watchUnlocks();
+watchTeamGoal();
 
 export default function App() {
   return (

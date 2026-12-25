@@ -1,12 +1,16 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { A, useNavigate } from '@solidjs/router';
-import { BatteryLow, CalendarRange, ChevronRight, Dumbbell, Play, TrendingDown } from 'lucide-solid';
-import { demoOf, summary, workoutList } from '../lib/data';
+import { BatteryLow, CalendarRange, Check, ChevronRight, Dumbbell, Play, TrendingDown, Users } from 'lucide-solid';
+import { community, demoOf, progression, summary, teamGoal, workoutList } from '../lib/data';
+import { currentUser } from '../lib/auth';
+import { isCurrent, toGo, weeklyTitles, weekState } from '../lib/team';
 import { addDays, startOfWeek } from '../lib/dates';
 import { recapWasSeen } from '../lib/prefs';
 import { openRecapAt } from './Recap';
 import { describeTarget, formatDay, plural, setCount } from '../lib/format';
 import { useNow } from '../lib/now';
+import { greeting } from '../lib/season';
+import { palette } from '../lib/theme';
 import { clockText, completedSetCount, draft, isLive } from '../lib/session';
 import {
   currentDeload,
@@ -27,9 +31,17 @@ import { DemoThumb } from '../components/Demo';
 import ExerciseNumber from '../components/ExerciseNumber';
 import MuscleBars from '../components/MuscleBars';
 import WeekStrip from '../components/WeekStrip';
+import { AvatarStack } from '../components/Avatar';
+import { Badge } from '../components/Achievement';
 import { WorkoutList } from '../components/WorkoutRow';
 
-const today = () => new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+// "Thursday 25 December"; over the holidays (lib/season.js) "Merry Christmas · Thu 25 Dec".
+function today() {
+  const now = new Date();
+  const hello = greeting(palette(), now);
+  if (!hello) return now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  return `${hello} · ${now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}`;
+}
 
 export default function Home() {
   const { openSheet, startDay, resume } = useStart();
@@ -59,6 +71,7 @@ export default function Home() {
 
       <Deload />
       <RecapCard />
+      <TeamCard />
 
       <Show
         when={draft()}
@@ -358,6 +371,87 @@ function RecapCard() {
             </span>
           </span>
           <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
+        </button>
+      )}
+    </Show>
+  );
+}
+
+/**
+ * This week's goal for everyone together, in brief: how far along, who's in,
+ * and what it does for your next community title. Opens Community.
+ */
+function TeamCard() {
+  const navigate = useNavigate();
+  const goal = () => (isCurrent(teamGoal.data()) ? teamGoal.data() : null);
+  const people = () => {
+    const byId = new Map((community.data() ?? []).map((p) => [p.id, p]));
+    return goal().trained.map((id) => byId.get(id) ?? { id });
+  };
+  // The Goals Reached title this week leads to (or counts for).
+  const next = () => weeklyTitles(progression.data(), goal()).find((r) => r.achievement.id === 'team_weeks');
+  const line = () => {
+    const state = weekState(goal(), currentUser()?.id);
+    if (state === 'counted') return 'Reached, and this week counts';
+    if (state === 'needs_you') return 'Reached! Train to be part of it';
+    if (state === 'needs_all') return `${plural(toGo(goal()), 'workout')} to go · you’re in`;
+    return `${plural(toGo(goal()), 'workout')} to go · train to be part of it`;
+  };
+  return (
+    <Show when={goal()}>
+      {(g) => (
+        <button
+          type="button"
+          class="card mt-3 block w-full px-4 pt-3 pb-3.5 text-left active:opacity-70"
+          onClick={() => navigate('/community')}
+        >
+          <span class="flex items-center gap-3">
+            <span class="row-icon shrink-0 bg-accent text-on-accent">
+              <Users size={18} />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block font-semibold">This Week Together</span>
+              <span class="t-foot block truncate text-label-2">{line()}</span>
+            </span>
+            <Show
+              when={g().reached}
+              fallback={
+                <span class="num shrink-0 font-semibold">
+                  {g().total}
+                  <span class="text-label-2"> / {g().target}</span>
+                </span>
+              }
+            >
+              <span class="pill pill-accent shrink-0">
+                <Check size={12} strokeWidth={3} /> {g().total} / {g().target}
+              </span>
+            </Show>
+            <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
+          </span>
+          <span class="mt-2.5 flex items-center gap-2.5">
+            <span class="block h-1.5 flex-1 overflow-hidden rounded-full bg-fill" role="presentation">
+              <span
+                class="block h-full rounded-full bg-accent transition-[width] duration-700 ease-ios"
+                style={{ width: `${Math.min(100, (g().total / g().target) * 100)}%` }}
+              />
+            </span>
+            <Show when={g().trained.length}>
+              <AvatarStack people={people()} size={22} max={5} />
+            </Show>
+          </span>
+          <Show when={next()}>
+            {(n) => (
+              <span class="t-foot mt-2 flex items-center gap-1.5 text-label-2">
+                <Badge medal={n().tier.medal} icon={n().achievement.icon} size={16} />
+                <span class="min-w-0 truncate">
+                  Next title: <span class="font-medium text-label">{n().tier.title}</span>
+                </span>
+                <span class="num ml-auto shrink-0">
+                  {n().have} / {plural(n().need, 'week')}
+                </span>
+              </span>
+            )}
+          </Show>
         </button>
       )}
     </Show>
