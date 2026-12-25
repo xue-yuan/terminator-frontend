@@ -6,8 +6,11 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronRight,
   Ellipsis,
+  History,
   Minus,
+  Play,
   Replace,
   Plus,
   Search,
@@ -65,6 +68,7 @@ import {
   addSet,
   addSetPreview,
   addWarmup,
+  removeSets,
   anySetLogged,
   clockText,
   adjustRest,
@@ -119,6 +123,7 @@ import { PrTag, Segmented, Sheet, Switch } from '../components/ui';
 import { confirmDiscard, discardWorkout } from '../components/StartSheet';
 import { SwipeRow } from '../components/SwipeRow';
 import { DemoSheet, DemoThumb } from '../components/Demo';
+import { ExerciseHistorySheet } from '../components/ExerciseHistory';
 import ExerciseNameInput from '../components/ExerciseNameInput';
 import SpotifyBar from '../components/SpotifyBar';
 import { spotifyStatus } from '../lib/spotify';
@@ -212,7 +217,7 @@ function createPullDown(elements, onMinimize) {
 export default function Session() {
   const navigate = useNavigate();
   const back = useBack();
-  const [sheet, setSheet] = createSignal(null); // 'details' | 'finish' | 'exercise'
+  const [sheet, setSheet] = createSignal(null); // 'details' | 'finish' | 'exercise' | 'history'
   const [change, setChange] = createSignal(0); // Change Exercise was chosen (a count)
   // The bottom bars come in once the workout has risen into place.
   const [rising, setRising] = createSignal(true);
@@ -304,6 +309,7 @@ export default function Session() {
             index={focusedIndex()}
             change={change()}
             onMenu={() => setSheet('exercise')}
+            onHistory={() => setSheet('history')}
             onFinish={() => setSheet('finish')}
           />
         </Show>
@@ -344,6 +350,12 @@ export default function Session() {
         index={focusedIndex()}
         onClose={() => setSheet(null)}
         onChange={() => setChange((n) => n + 1)}
+        onHistory={() => setSheet('history')}
+      />
+      <ExerciseHistorySheet
+        name={sheet() === 'history' ? draft().exercises[focusedIndex()]?.name || null : null}
+        unit={draft().exercises[focusedIndex()]?.unit}
+        onClose={() => setSheet(null)}
       />
       <FinishSheet open={sheet() === 'finish'} onClose={() => setSheet(null)} onFinish={finish} />
     </Show>
@@ -632,6 +644,13 @@ function FocusedExercise(props) {
       if (performance.now() - arrived > 150) el.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
     });
 
+  // A whole ramp at once (lib/warmup.js) says so, and can be taken back in one go.
+  const warmUp = () => {
+    const exKey = ex().key;
+    const keys = addWarmup(i());
+    if (keys.length > 1) undoable(`${keys.length} warm-up sets added`, () => removeSets(exKey, keys));
+  };
+
   const deleteSet = (j) => {
     const exercise = i();
     const removed = ex().sets[j];
@@ -642,7 +661,24 @@ function FocusedExercise(props) {
   return (
     <Show when={ex()}>
       <section ref={section} class="pt-4">
-        <div class="flex items-start gap-2">
+        {/* Who's up: the demo leading (tap to watch it), then where it is in the workout,
+            its name and last time's sets, and its options. */}
+        <div class="flex items-start gap-3.5">
+          <Show when={demo()}>
+            {(id) => (
+              <button
+                type="button"
+                class="relative mt-0.5 shrink-0 active:opacity-60"
+                aria-label={`How ${ex().name}'s done`}
+                onClick={() => setWatching(true)}
+              >
+                <DemoThumb id={id()} class="size-[4.5rem]" radius="rounded-2xl" />
+                <span class="absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full bg-accent text-on-accent ring-[2.5px] ring-bg">
+                  <Play size={11} fill="currentColor" strokeWidth={0} class="ml-px" />
+                </span>
+              </button>
+            )}
+          </Show>
           <div class="min-w-0 flex-1">
             <p class="t-foot text-label-2">
               Exercise {i() + 1} of {draft().exercises.length}
@@ -655,7 +691,9 @@ function FocusedExercise(props) {
               fallback={
                 <button
                   type="button"
-                  class="t-title1 block w-full text-left active:opacity-60"
+                  class="block w-full text-left break-words active:opacity-60"
+                  // A long name a size down, so it takes two lines beside the demo rather than three.
+                  classList={{ 't-title1': ex().name.length <= 20, 't-title2 mt-0.5': ex().name.length > 20 }}
                   onClick={() => setRenaming('manual')}
                 >
                   {ex().name}
@@ -683,19 +721,20 @@ function FocusedExercise(props) {
                 </Show>
               </div>
             </Show>
-          </div>
-          <Show when={demo()}>
-            {(id) => (
+            {/* While a new name is being typed, the old one's history no longer applies. */}
+            <Show when={last() && !renaming()}>
+              {/* Tap for more: its history, without leaving the workout. */}
               <button
                 type="button"
-                class="mt-1 shrink-0 rounded-[10px] active:opacity-60"
-                aria-label={`How ${ex().name}'s done`}
-                onClick={() => setWatching(true)}
+                class="t-sub mt-0.5 block text-left text-label-2 active:opacity-60"
+                onClick={() => props.onHistory()}
               >
-                <DemoThumb id={id()} class="size-14" />
+                Last time, {timeAgo(last().last_performed_at)}:{' '}
+                <span class="text-label">{describeSets(last().last_sets, last().last_unit, ex().distanceUnit)}</span>
+                <ChevronRight size={15} strokeWidth={2.5} class="ml-0.5 inline -translate-y-px text-label-3" />
               </button>
-            )}
-          </Show>
+            </Show>
+          </div>
           <button
             type="button"
             class="btn btn-round mt-1 shrink-0"
@@ -714,12 +753,6 @@ function FocusedExercise(props) {
           <QuickPicks onPick={(name) => commitName(name)} />
         </Show>
 
-        <Show when={last()}>
-          <p class="t-sub mt-1 text-label-2">
-            Last time, {timeAgo(last().last_performed_at)}:{' '}
-            <span class="text-label">{describeSets(last().last_sets, last().last_unit, ex().distanceUnit)}</span>
-          </p>
-        </Show>
         <Show when={draft().mode === 'new' && ex().suggestion}>
           {(step) => (
             <p class="t-sub mt-2.5 flex items-start gap-2 rounded-xl bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-3 py-2">
@@ -790,7 +823,7 @@ function FocusedExercise(props) {
                 {(copy) => <span class="num truncate font-normal opacity-80">· {describeCopy(copy())}</span>}
               </Show>
             </button>
-            <button type="button" class="btn btn-gray shrink-0" onClick={() => addWarmup(i())}>
+            <button type="button" class="btn btn-gray shrink-0" onClick={warmUp}>
               <Plus size={18} strokeWidth={2.5} /> Warm-up
             </button>
           </div>
@@ -1126,8 +1159,8 @@ function SetEditor(props) {
       class="anim-pop scroll-mt-36 scroll-mb-36 bg-card px-4 pt-3 pb-4"
       style={{ '--sep-inset': '0px' }}
     >
+      {/* The title says which set it is; the round badge is the collapsed row's (a logged one's Undo says it's done). */}
       <div class="flex items-center gap-3">
-        <SetBadge set={set()} label={props.label} />
         <p class="t-headline flex-1">{props.label === 'W' ? 'Warm-up' : `Set ${props.label}`}</p>
         <span class="t-sub text-label-2">Warm-up</span>
         <Switch label="Warm-up set" checked={isWarmup(set())} onChange={() => toggleWarmup(props.i, props.j)} />
@@ -1271,8 +1304,9 @@ function RestBar() {
         aria-live="off"
       >
         <div
-          class="absolute top-0 left-0 h-[3px] bg-accent"
-          style={{ width: `${restProgress() * 100}%`, transition: 'width 1s linear' }}
+          class="absolute top-0 left-0 h-[3px] w-full origin-left bg-accent"
+          // Scaled, not resized: a transform glides on the compositor instead of laying the page out every frame.
+          style={{ transform: `scaleX(${restProgress()})`, transition: 'transform 1s linear' }}
         />
         <div class="mx-auto flex max-w-xl items-center gap-2 px-4 py-2.5">
           <div class="flex-1">
@@ -1479,6 +1513,12 @@ function ExerciseSheet(props) {
         </Show>
 
         <div class="group mt-6" style={{ '--sep-inset': '3.25rem' }}>
+          {/* Opens in place of this sheet (not run(): that would close it again). */}
+          <Show when={ex().name && exerciseByName(ex().name)}>
+            <button type="button" class={item} onClick={() => props.onHistory()}>
+              <History size={20} class="w-6 text-accent" /> History
+            </button>
+          </Show>
           <Show when={ex().name}>
             <button type="button" class={item} onClick={() => run(props.onChange)}>
               <Replace size={20} class="w-6 text-accent" /> Change Exercise

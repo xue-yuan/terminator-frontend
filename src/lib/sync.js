@@ -21,6 +21,8 @@ const ROUTES = {
   workout: '/workouts',
   exercise: '/exercises',
   bodyWeight: '/body-weights',
+  bodyMeasurement: '/body-measurements',
+  goal: '/goals',
 };
 
 const send = ({ type, entityId, op, data }) => {

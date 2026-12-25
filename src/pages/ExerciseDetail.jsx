@@ -20,18 +20,7 @@ import {
 } from '../lib/data';
 import { groupAfterRename, LOG_TYPES, muscleLabel } from '../lib/exercises';
 import { DemoCard } from '../components/Demo';
-import {
-  formatClock,
-  formatDay,
-  formatDistance,
-  formatLoad,
-  formatNumber,
-  formatPace,
-  formatTimedSet,
-  formatWeight,
-  isTimedSet,
-  plural,
-} from '../lib/format';
+import { formatClock, formatDay, formatDistance, formatNumber, formatPace, formatWeight, plural } from '../lib/format';
 import { online } from '../lib/network';
 import { distanceUnit, restSeconds, unit as defaultUnit, weightStep } from '../lib/prefs';
 import {
@@ -42,7 +31,6 @@ import {
   METRICS,
   metricsFor,
   normalizeSessions,
-  records,
 } from '../lib/progress';
 import { renameInDraft } from '../lib/session';
 import { toast } from '../lib/toast';
@@ -50,6 +38,7 @@ import { fromMetres, UNITS } from '../lib/units';
 import ExerciseNameInput from '../components/ExerciseNameInput';
 import MusclePicker from '../components/MusclePicker';
 import LineChart from '../components/LineChart';
+import { exerciseStats, SessionSets } from '../components/ExerciseHistory';
 import {
   ChipToggle,
   ConfirmSheet,
@@ -136,7 +125,6 @@ export default function ExerciseDetail() {
     return i == null || i >= n ? n - 1 : i;
   };
   const point = () => points()[selIndex()];
-  const rec = createMemo(() => records(sessions()));
 
   /** A set's load in words: "BW + 10" when body weight is counted in, else the weight. */
   const load = (set) => (set.bw ? (set.added > 0 ? `BW + ${w1(set.added)}` : 'BW') : w1(set.weight));
@@ -180,36 +168,7 @@ export default function ExerciseDetail() {
   };
   const readoutUnit = () => ({ weight: viewUnit(), reps: 'reps' })[kind()] ?? '';
 
-  const stats = () => {
-    const r = rec();
-    const count = { label: 'Sessions', value: sessions().length || null };
-    if (available()[0] === 'distance') {
-      const total = sessions().reduce((m, s) => m + s.sets.reduce((t, set) => t + (set.distance_m ?? 0), 0), 0);
-      return [
-        count,
-        { label: 'Farthest', value: r.farthest ? formatDistance(r.farthest.distance_m, distanceUnit()) : null },
-        { label: 'Total', value: total ? formatDistance(total, distanceUnit()) : null },
-      ];
-    }
-    if (available()[0] === 'longest') {
-      return [count, { label: 'Longest', value: r.longest ? formatClock(r.longest.duration_seconds) : null }];
-    }
-    if (available()[0] === 'reps') {
-      return [
-        count,
-        { label: 'Best set', value: r.bestReps?.reps ?? null, unit: r.bestReps?.reps === 1 ? 'rep' : 'reps' },
-      ];
-    }
-    return [
-      count,
-      {
-        label: 'Heaviest',
-        value: r.topSet ? w1(r.topSet.weight) : null,
-        unit: r.topSet ? `${viewUnit()} × ${r.topSet.reps}` : null,
-      },
-      { label: 'Best est. 1RM', value: r.best1RM ? w1(r.best1RM.value) : null, unit: viewUnit() },
-    ];
-  };
+  const stats = () => exerciseStats(sessions(), available()[0], viewUnit());
 
   return (
     <>
@@ -320,21 +279,7 @@ export default function ExerciseDetail() {
               <A href={`/workouts/${s.workout_id}`} class="row row-tap">
                 <span class="min-w-0 flex-1">
                   <span class="t-foot block text-label-2">{formatDay(s.performed_at)}</span>
-                  <span class="num block truncate font-medium">
-                    {s.sets
-                      .map((set) =>
-                        isTimedSet(set)
-                          ? formatTimedSet(set, distanceUnit())
-                          : `${formatLoad(set.original.weight)}×${set.reps}`,
-                      )
-                      .join(', ')}
-                    <Show when={s.sets.some((set) => set.original.weight > 0 && !isTimedSet(set))}>
-                      <span class="ml-1 text-[14px] font-normal text-label-2">{s.sets[0].original.unit}</span>
-                    </Show>
-                    <Show when={s.warmups}>
-                      <span class="ml-1 text-[14px] font-normal text-label-2">+ {plural(s.warmups, 'warm-up')}</span>
-                    </Show>
-                  </span>
+                  <SessionSets session={s} />
                 </span>
                 <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
               </A>

@@ -7,9 +7,11 @@ import {
   Download,
   Music,
   RotateCw,
+  Ruler,
   Scale,
   Share,
   ShieldCheck,
+  Target,
   Trash2,
   TriangleAlert,
   Users,
@@ -18,7 +20,7 @@ import {
 import { api } from '../lib/api';
 import { currentUser, isAdmin, signOut, updateUser } from '../lib/auth';
 import { levelProgress, unlocks } from '../lib/achievements';
-import { bodyWeightList, community, progression, refreshAll } from '../lib/data';
+import { bodyWeightList, community, goalList, measurementList, progression, refreshAll } from '../lib/data';
 import { formatDay, formatWeight, plural } from '../lib/format';
 import { canPromptInstall, isIOS, isStandalone, promptInstall } from '../lib/install';
 import { online } from '../lib/network';
@@ -52,6 +54,8 @@ import { ConfirmSheet, PageHeader, Section, Segmented, Sheet, Switch } from '../
 /** What a queued change is, for the list of rejected ones. */
 function describeEntry(entry) {
   if (entry.type === 'exercise') return `Exercise: ${entry.data?.name ?? ''}`;
+  if (entry.type === 'goal') return entry.op === 'delete' ? 'Delete goal' : 'Goal';
+  if (entry.type === 'bodyMeasurement') return entry.op === 'delete' ? 'Delete measurements' : 'Measurements';
   if (entry.type === 'bodyWeight') {
     return entry.op === 'delete' ? 'Delete weigh-in' : `Body weight: ${entry.data?.weight} ${entry.data?.unit}`;
   }
@@ -208,6 +212,18 @@ export default function Profile() {
       </Show>
 
       <Section class="mt-2">
+        <A href="/goals" class="row row-tap" style={{ '--sep-inset': '3.75rem' }}>
+          <span class="row-icon bg-[#ff3b30]">
+            <Target size={18} />
+          </span>
+          <span class="flex-1">Goals</span>
+          <span class="row-value t-sub">
+            <Show when={goalList().filter((g) => !g.achieved_at).length} fallback="Set one">
+              {(n) => `${n()} working towards`}
+            </Show>
+          </span>
+          <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
+        </A>
         <A href="/recap" class="row row-tap" style={{ '--sep-inset': '3.75rem' }}>
           <span class="row-icon bg-[#ff9500]">
             <CalendarRange size={18} />
@@ -247,6 +263,18 @@ export default function Profile() {
                   .filter(Boolean)
                   .join(' · ')
               }
+            </Show>
+          </span>
+          <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
+        </A>
+        <A href="/measurements" class="row row-tap" style={{ '--sep-inset': '3.75rem' }}>
+          <span class="row-icon bg-[#5ac8fa]">
+            <Ruler size={18} />
+          </span>
+          <span class="shrink-0">Measurements</span>
+          <span class="row-value t-sub min-w-0 flex-1 truncate text-right">
+            <Show when={measurementList()[0]?.waist != null}>
+              Waist {Math.round(measurementList()[0].waist * 10) / 10} {measurementList()[0].unit}
             </Show>
           </span>
           <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />

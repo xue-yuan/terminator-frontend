@@ -18,6 +18,7 @@ import { bestMarks, hasMarks, recordsBroken } from './records';
 import { load, save } from './storage';
 import { convert, fromMetres, roundWeight, toMetres } from './units';
 import { uuid } from './uuid';
+import { isBarbell, warmupRamp } from './warmup';
 
 // The workout being logged (or edited). Saved after every change so closing
 // the app, a crash or a dead battery never loses sets.
@@ -649,10 +650,35 @@ export function addSet(i) {
 }
 
 /** Add a warm-up set after the existing ones (before the working sets) and open it. */
+/**
+ * Warm-up sets before the first working set. The first time, with a working
+ * weight to aim at (typed, or suggested from last time) and nothing logged yet,
+ * a whole ramp up to it (lib/warmup.js), its numbers as hints; otherwise one
+ * more, like the warm-up before it. Returns the keys of the sets added.
+ */
 export function addWarmup(i) {
   const ex = state.draft.exercises[i];
   const firstWorking = ex.sets.findIndex((s) => !isWarmup(s));
   const at = firstWorking === -1 ? ex.sets.length : firstWorking;
+  const ramp =
+    firstWorking !== -1 && fieldsOf(ex).includes('weight') && !ex.sets.some((s) => isWarmup(s) || s.done)
+      ? warmupRamp(parseNumber(effectiveValue(ex, ex.sets[firstWorking], 'weight')), {
+          step: weightStepFor(i),
+          barbell: isBarbell(ex.name),
+          unit: ex.unit,
+        })
+      : [];
+  if (ramp.length) {
+    const sets = ramp.map(({ weight, reps }) =>
+      newSet({
+        kind: 'warmup',
+        hint: { weight: String(weight), reps: String(reps), time: null, distance: null, unit: ex.unit },
+      }),
+    );
+    setDraft('exercises', i, 'sets', (list) => [...list.slice(0, at), ...sets, ...list.slice(at)]);
+    setDraft('focus', { ex: i, set: at });
+    return sets.map((x) => x.key);
+  }
   const prev = ex.sets[at - 1];
   const hint = prev && isWarmup(prev) ? hintFrom(ex, prev) : null;
   setDraft('exercises', i, 'sets', (list) => [
@@ -661,6 +687,16 @@ export function addWarmup(i) {
     ...list.slice(at),
   ]);
   setDraft('focus', { ex: i, set: at });
+  return [state.draft.exercises[i].sets[at].key];
+}
+
+/** Take back sets just added (Undo): `exKey` is the exercise's key, `keys` the sets'. */
+export function removeSets(exKey, keys) {
+  const i = state.draft?.exercises.findIndex((e) => e.key === exKey) ?? -1;
+  if (i === -1) return;
+  const gone = new Set(keys);
+  setDraft('exercises', i, 'sets', (list) => list.filter((x) => !gone.has(x.key)));
+  setDraft('focus', { ex: i, set: firstOpenSet(state.draft.exercises[i]) });
 }
 
 /** Mark a set as a warm-up, or back as a working set. */

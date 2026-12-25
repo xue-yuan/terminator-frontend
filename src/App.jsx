@@ -6,9 +6,12 @@ import AppLayout, { UpdatePrompt } from './components/Layout';
 import TitleGift from './components/TitleGift';
 import { Toaster } from './components/ui';
 import { watchTeamGoal, watchUnlocks } from './lib/unlocks';
+import { watchGoals } from './lib/goalStatus';
 import Achievements from './pages/Achievements';
 import Admin from './pages/Admin';
 import Body from './pages/Body';
+import Goals from './pages/Goals';
+import Measurements from './pages/Measurements';
 import Calendar from './pages/Calendar';
 import Community from './pages/Community';
 import ExerciseDetail from './pages/ExerciseDetail';
@@ -48,6 +51,7 @@ const appHistory = createAppHistory();
 // New titles get a word, wherever you are (lib/unlocks.js).
 watchUnlocks();
 watchTeamGoal();
+watchGoals();
 
 export default function App() {
   return (
@@ -81,6 +85,8 @@ export default function App() {
         <Route path="/profile" component={Profile} />
         <Route path="/achievements" component={Achievements} />
         <Route path="/body" component={Body} />
+        <Route path="/measurements" component={Measurements} />
+        <Route path="/goals" component={Goals} />
         <Route path="/recap" component={Recap} />
         <Route path="/community" component={Community} />
         <Route path="/admin" component={Admin} />

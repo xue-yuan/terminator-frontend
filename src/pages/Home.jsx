@@ -1,7 +1,9 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { A, useNavigate } from '@solidjs/router';
 import { BatteryLow, CalendarRange, Check, ChevronRight, Dumbbell, Play, TrendingDown, Users } from 'lucide-solid';
-import { community, demoOf, progression, summary, teamGoal, workoutList } from '../lib/data';
+import { community, demoOf, goalList, progression, summary, teamGoal, workoutList } from '../lib/data';
+import { statusOf, titleOf } from '../lib/goalStatus';
+import { deadlineText, GoalBar, nowText } from './Goals';
 import { currentUser } from '../lib/auth';
 import { isCurrent, toGo, weeklyTitles, weekState } from '../lib/team';
 import { addDays, startOfWeek } from '../lib/dates';
@@ -16,6 +18,7 @@ import {
   currentDeload,
   deloadSuggestion,
   endDeload,
+  muscleRecovery,
   muscleWeeks,
   nextPlanDayId,
   snoozeDeload,
@@ -89,6 +92,9 @@ export default function Home() {
         <InProgress onResume={resume} />
       </Show>
 
+      <Recovery />
+      <GoalsCard />
+
       <Show when={workoutList().length}>
         <SectionTitle
           action={
@@ -124,6 +130,98 @@ export default function Home() {
         <WorkoutList workouts={workoutList().slice(0, 4)} />
       </Show>
     </>
+  );
+}
+
+const HOUR = 3_600_000;
+/** "3 h", "2 days": until a body part is back. */
+function untilReady(ms) {
+  const hours = Math.max(1, Math.ceil(ms / HOUR));
+  return hours < 24 ? `${hours} h` : plural(Math.round(hours / 24), 'day');
+}
+
+/** "5h ago", "3d ago": short enough for a third of the screen. */
+const shortAgo = (ms) =>
+  ms < 24 * HOUR ? `${Math.max(1, Math.round(ms / HOUR))}h ago` : `${Math.floor(ms / (24 * HOUR))}d ago`;
+
+/**
+ * Each body part's recovery, roughly (lib/recovery.js): ready, or how long
+ * until it is, and when it was last trained. Helps pick what to train today.
+ */
+function Recovery() {
+  const now = useNow(60_000);
+  const list = createMemo(() => muscleRecovery(now()));
+  return (
+    <Show when={list().some((r) => r.lastAt)}>
+      <SectionTitle>Recovery</SectionTitle>
+      <div class="card grid grid-cols-3 [&>*]:border-separator [&>*:nth-child(n+4)]:border-t-[0.5px] [&>*:not(:nth-child(3n+1))]:border-l-[0.5px]">
+        <For each={list()}>
+          {(r) => (
+            <div class="min-w-0 px-3.5 py-3">
+              <p class="t-sub truncate font-medium">{r.label}</p>
+              <span class="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-fill">
+                <span
+                  class="block h-full w-full origin-left rounded-full transition-transform duration-500"
+                  classList={{ 'bg-ok': r.ready, 'bg-accent': !r.ready }}
+                  style={{ transform: `scaleX(${Math.max(0.04, r.share)})` }}
+                />
+              </span>
+              <p class="t-foot mt-1.5 truncate font-semibold" classList={{ 'text-ok': r.ready }}>
+                {r.ready ? 'Ready' : `In ${untilReady(r.readyAt - now())}`}
+              </p>
+              <p class="t-cap truncate text-label-2">
+                {r.lastAt ? `${plural(r.sets, 'set')} · ${shortAgo(now() - r.lastAt)}` : 'Not lately'}
+              </p>
+            </div>
+          )}
+        </For>
+      </div>
+      <p class="group-footer">
+        A rough guide from each body part's last sets: under 4 takes about a day, 4–9 two, 10 or more three.
+      </p>
+    </Show>
+  );
+}
+
+/** The goals you're working towards (up to three), how close each is. Opens Goals. */
+function GoalsCard() {
+  const active = () => goalList().filter((g) => !g.achieved_at);
+  return (
+    <Show when={active().length}>
+      <SectionTitle
+        action={
+          <Show when={active().length > 3}>
+            <A href="/goals" class="text-[17px] text-accent">
+              See All
+            </A>
+          </Show>
+        }
+      >
+        Goals
+      </SectionTitle>
+      <div class="group">
+        <For each={active().slice(0, 3)}>
+          {(goal) => {
+            const status = () => statusOf(goal);
+            return (
+              <A href="/goals" class="row row-tap">
+                <span class="min-w-0 flex-1 py-0.5">
+                  <span class="flex items-baseline gap-2">
+                    <span class="min-w-0 flex-1 truncate font-medium">{titleOf(goal)}</span>
+                    <span class="num t-sub shrink-0 text-label-2">{Math.round(status().share * 100)}%</span>
+                  </span>
+                  <GoalBar share={status().share} reached={status().reached} />
+                  <span class="t-foot mt-1 block truncate text-label-2">
+                    {[nowText(goal, status()), deadlineText(goal)].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+                <ChevronRight size={17} class="-mr-1 shrink-0 text-label-3" />
+              </A>
+            );
+          }}
+        </For>
+      </div>
+    </Show>
   );
 }
 

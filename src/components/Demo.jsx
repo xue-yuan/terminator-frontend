@@ -4,12 +4,13 @@ import { DEMO_CREDIT, DEMOS, demoClip, demoStill } from '../lib/demos';
 import { SearchInput, Sheet } from './ui';
 
 // The art is drawn on white, so it sits on a white tile in dark mode too.
-const TILE = 'block shrink-0 overflow-hidden rounded-[10px] bg-white ring-[0.5px] ring-black/10';
+// Corners go with the size: pass `radius` (a rounded-* class) where it isn't the usual 10px.
+const TILE = 'block shrink-0 overflow-hidden bg-white ring-[0.5px] ring-black/10';
 
 /**
  * One frame of an exercise's demo, or a plain tile when it has none (so names
  * in a list stay lined up). Decorative: the name next to it says what it is.
- * Size it with `class` (default size-10).
+ * Size it with `class` (default size-10), and round it with `radius` (default rounded-[10px]).
  */
 export function DemoThumb(props) {
   return (
@@ -17,13 +18,13 @@ export function DemoThumb(props) {
       when={props.id}
       fallback={
         <span
-          class={`flex shrink-0 items-center justify-center rounded-[10px] bg-fill text-label-3 ${props.class ?? 'size-10'}`}
+          class={`flex shrink-0 items-center justify-center bg-fill text-label-3 ${props.radius ?? 'rounded-[10px]'} ${props.class ?? 'size-10'}`}
         >
           <Dumbbell size={18} />
         </span>
       }
     >
-      <span class={`${TILE} ${props.class ?? 'size-10'}`}>
+      <span class={`${TILE} ${props.radius ?? 'rounded-[10px]'} ${props.class ?? 'size-10'}`}>
         <img
           src={demoStill(props.id)}
           alt=""
@@ -89,7 +90,7 @@ export function DemoCard(props) {
         class={`card flex w-full items-center gap-4 p-3 text-left active:opacity-70 ${props.class ?? ''}`}
         onClick={() => setWatching(true)}
       >
-        <span class={`${TILE} size-24`}>
+        <span class={`${TILE} size-24 rounded-[10px]`}>
           <img
             src={demoClip(props.id)}
             alt=""

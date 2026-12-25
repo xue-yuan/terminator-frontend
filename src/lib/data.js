@@ -103,6 +103,10 @@ export const summary = cachedQuery(documentCache('summary'), () =>
 export const exercises = cachedQuery(documentCache('exercises'), () => api('/exercises/'));
 /** Your weigh-ins, newest first. */
 export const bodyWeights = cachedQuery(documentCache('bodyWeights'), () => api('/body-weights/'));
+/** Your tape measurements, newest first: [{ id, measured_at, unit: 'cm' | 'in', waist, chest, arm, thigh }]. */
+export const bodyMeasurements = cachedQuery(documentCache('bodyMeasurements'), () => api('/body-measurements/'));
+/** Your goals (lib/goals.js), in the order you set them. */
+export const goals = cachedQuery(documentCache('goals'), () => api('/goals/'));
 /** The built-in exercise library, by name: [{ id, name, zh, aka, muscle_group }]. Admins edit it. */
 export const catalog = cachedQuery(documentCache('catalog'), () => api('/catalog'));
 /**
@@ -128,6 +132,8 @@ const QUERIES = {
   summary,
   exercises,
   body_weights: bodyWeights,
+  body_measurements: bodyMeasurements,
+  goals,
   catalog,
   activity,
   progress: progression,
@@ -319,6 +325,30 @@ const derived = createRoot(() => {
     return [...byId.values()].sort((a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at));
   });
 
+  /** The server's list with this device's unsent changes of `type` laid over it (like weigh-ins above). */
+  const withQueued = (list, type) => {
+    const byId = new Map((list ?? []).map((e) => [e.id, e]));
+    for (const entry of entriesOf(type)) {
+      if (entry.op === 'delete') byId.delete(entry.entityId);
+      else
+        byId.set(entry.entityId, {
+          ...entry.data,
+          id: entry.entityId,
+          pending: !entry.error,
+          syncError: entry.error ?? null,
+        });
+    }
+    return [...byId.values()];
+  };
+  const measurementList = createMemo(() =>
+    withQueued(bodyMeasurements.data(), 'bodyMeasurement').sort(
+      (a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at),
+    ),
+  );
+  const goalList = createMemo(() =>
+    withQueued(goals.data(), 'goal').sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '')),
+  );
+
   // The recent workouts (with local changes) are taken as they are on the device.
   const activityList = createMemo(() => {
     const byId = new Map((activity.data() ?? []).map((a) => [a.id, a]));
@@ -336,6 +366,8 @@ const derived = createRoot(() => {
     recentExercises,
     exerciseOptions,
     bodyWeightList,
+    measurementList,
+    goalList,
     activityList,
   };
 });
@@ -358,6 +390,10 @@ export function activityOf(w) {
 export const workoutList = derived.workoutList;
 /** Your weigh-ins (including unsynced ones), newest first: [{ id, measured_at, weight, unit, pending? }] */
 export const bodyWeightList = derived.bodyWeightList;
+/** Your tape measurements, newest first, unsynced changes included. */
+export const measurementList = derived.measurementList;
+/** Your goals, oldest first, unsynced changes included. */
+export const goalList = derived.goalList;
 /** All of your workouts in brief, unsynced ones included (in no particular order). See `activity`. */
 export const activityList = derived.activityList;
 /** Your exercises, including ones created or edited offline. */
@@ -474,6 +510,34 @@ export function deleteBodyWeight(id) {
   queue('bodyWeight', id, 'delete');
 }
 
+// ---- tape measurements and goals (work offline, like weigh-ins) ---------------------
+
+export function logBodyMeasurement({
+  id = uuid(),
+  measured_at = new Date().toISOString(),
+  unit,
+  waist,
+  chest,
+  arm,
+  thigh,
+}) {
+  queue('bodyMeasurement', id, 'upsert', { measured_at, unit, waist, chest, arm, thigh });
+}
+
+export function deleteBodyMeasurement(id) {
+  queue('bodyMeasurement', id, 'delete');
+}
+
+/** Set or change a goal: { id?, kind, exercise_id, target, reps, unit, start, deadline, achieved_at, created_at? }. */
+export function saveGoal({ id = uuid(), created_at = new Date().toISOString(), ...goal }) {
+  queue('goal', id, 'upsert', { ...goal, created_at });
+  return id;
+}
+
+export function deleteGoal(id) {
+  queue('goal', id, 'delete');
+}
+
 // ---- workouts (work offline) -------------------------------------------------------
 
 export function saveWorkout(workout) {
@@ -534,6 +598,22 @@ onUploaded('bodyWeight', (entry, result) =>
   }),
 );
 
+// Measurements and goals: the server's copy in place of the queued one.
+const putBack = (query, sort) => (entry, result) =>
+  query.update((list) => {
+    const next = (list ?? []).filter((e) => e.id !== entry.entityId);
+    if (entry.op !== 'delete' && result) next.push(result);
+    return next.sort(sort);
+  });
+onUploaded(
+  'bodyMeasurement',
+  putBack(bodyMeasurements, (a, b) => Date.parse(b.measured_at) - Date.parse(a.measured_at)),
+);
+onUploaded(
+  'goal',
+  putBack(goals, (a, b) => a.created_at.localeCompare(b.created_at)),
+);
+
 onSynced(async (results) => {
   const synced = (type) => results.filter((r) => r.entry.type === type);
   const done = synced('workout');
@@ -568,6 +648,8 @@ onSynced(async (results) => {
     ...(done.length ? ['workouts', 'summary', 'exercises', ...(activity.data() ? ['activity'] : [])] : []),
     ...(savedExercises.length ? ['exercises'] : []),
     ...(weighIns.length ? ['body_weights'] : []),
+    ...(synced('bodyMeasurement').length ? ['body_measurements'] : []),
+    ...(synced('goal').length ? ['goals'] : []),
     ...(done.length || weighIns.length ? ['progress'] : []),
   ];
   if (kinds.length) adoptFingerprints(kinds);

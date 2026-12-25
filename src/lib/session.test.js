@@ -180,7 +180,8 @@ describe('warm-up sets', () => {
   const kinds = () => s.draft().exercises[0].sets.map((x) => x.kind);
 
   it('go before the working sets, carry nothing into them and start no rest', () => {
-    s.startWorkout({ planDay: squatDay(2) });
+    // An exercise with no history: nothing to ramp up to, so one warm-up per tap.
+    s.startWorkout({ planDay: squatDay(2, 'Hack Squat') });
     s.addWarmup(0);
     s.addWarmup(0);
     expect(kinds()).toEqual(['warmup', 'warmup', 'working', 'working']);
@@ -202,6 +203,38 @@ describe('warm-up sets', () => {
 
     const { workout } = s.buildWorkout();
     expect(workout.items[0].sets.map((x) => x.kind)).toEqual(['warmup', 'warmup', 'working']);
+  });
+
+  it('ramp up to the working weight the first time, and can be taken back', () => {
+    s.startWorkout({ planDay: squatDay(2) });
+    s.updateDraft('exercises', 0, 'unit', 'kg');
+    type(0, 0, 'weight', '100');
+    const keys = s.addWarmup(0);
+    expect(keys).toHaveLength(4);
+    expect(kinds()).toEqual(['warmup', 'warmup', 'warmup', 'warmup', 'working', 'working']);
+    expect([0, 1, 2, 3].map((j) => [set(0, j).hint.weight, set(0, j).hint.reps])).toEqual([
+      ['20', '10'],
+      ['40', '5'],
+      ['60', '3'],
+      ['80', '2'],
+    ]);
+    expect(s.draft().focus).toEqual({ ex: 0, set: 0 });
+    s.logSet(0, 0); // as suggested: the empty bar for 10
+    expect(set(0, 0)).toMatchObject({ weight: '20', reps: '10', done: true });
+    expect(set(0, 1)).toMatchObject({ weight: '', reps: '' }); // keeps its own suggestion
+
+    // Once warming up, another tap adds just one more.
+    expect(s.addWarmup(0)).toHaveLength(1);
+    expect(kinds().filter((k) => k === 'warmup')).toHaveLength(5);
+
+    s.removeSets(s.draft().exercises[0].key, keys);
+    expect(kinds()).toEqual(['warmup', 'working', 'working']);
+  });
+
+  it('are added one at a time with no working weight to aim at', () => {
+    s.startWorkout({ planDay: squatDay(2, 'Hack Squat') });
+    expect(s.addWarmup(0)).toHaveLength(1);
+    expect(kinds()).toEqual(['warmup', 'working', 'working']);
   });
 
   it('come back from last time, with its numbers as hints', () => {

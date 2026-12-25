@@ -195,8 +195,9 @@ function MiniPlayer() {
             {/* Rest left, draining along the bottom edge. */}
             <Show when={resting()}>
               <span
-                class="absolute bottom-0 left-0 h-[3px] bg-accent"
-                style={{ width: `${restProgress() * 100}%`, transition: 'width 1s linear' }}
+                class="absolute bottom-0 left-0 h-[3px] w-full origin-left bg-accent"
+                // Scaled, not resized: a transform glides on the compositor instead of laying the page out every frame.
+                style={{ transform: `scaleX(${restProgress()})`, transition: 'transform 1s linear' }}
               />
             </Show>
           </button>

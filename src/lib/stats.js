@@ -2,10 +2,14 @@ import { exerciseById, itemExerciseId, muscleOf, RECENT_LIMIT, summary, workouts
 import { addDays, dayKey, startOfWeek, weekStreakOf } from './dates';
 import { deloadAdvice, isDeloadOn } from './deload';
 import { weeklyMuscleSets } from './muscles';
+import { recovery } from './recovery';
 import { deloadSnooze, deloadWeek, setDeloadSnooze, setDeloadWeek } from './prefs';
 
 /** Muscle group of a logged exercise: your exercise's, else the library's for its name. */
 const muscleOfItem = (item) => muscleOf(exerciseById(itemExerciseId(item)) ?? { name: item.exercise_name });
+
+/** How recovered each body part is (lib/recovery.js), from the workouts on this device. */
+export const muscleRecovery = (now = Date.now()) => recovery(workoutList(), muscleOfItem, now);
 
 /**
  * Monday of the earliest week the device holds every workout of (null: it
