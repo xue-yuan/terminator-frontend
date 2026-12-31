@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import { A } from '@solidjs/router';
 import {
+  Bell,
   BookOpen,
   CalendarRange,
   ChevronRight,
@@ -44,12 +45,24 @@ import { discardEntry, failedEntries, pendingEntries, retryFailed } from '../lib
 import { connectSpotify, disconnectSpotify, spotifyStatus } from '../lib/spotify';
 import { setTheme, theme } from '../lib/theme';
 import { toast } from '../lib/toast';
+import {
+  disablePush,
+  enablePush,
+  leavePush,
+  loadPush,
+  PUSH_KINDS,
+  pushPrefs,
+  pushState,
+  restAlerts,
+  setPushKind,
+  testPush,
+} from '../lib/push';
 import { BUILD, checkForUpdate } from '../lib/updates';
 import { Badge, CommunityTag, XpBar } from '../components/Achievement';
 import DataTransfer from '../components/DataTransfer';
 import { SwipeRow } from '../components/SwipeRow';
 import ThemePicker from '../components/ThemePicker';
-import { ConfirmSheet, PageHeader, Section, Segmented, Sheet, Switch } from '../components/ui';
+import { ConfirmSheet, PageHeader, Section, Segmented, Sheet, Spinner, Switch } from '../components/ui';
 
 /** What a queued change is, for the list of rejected ones. */
 function describeEntry(entry) {
@@ -89,6 +102,10 @@ export default function Profile() {
   const user = currentUser;
   const [confirmSignOut, setConfirmSignOut] = createSignal(false);
   const unsynced = () => pendingEntries().length + failedEntries().length;
+  async function leaveAndSignOut() {
+    await leavePush(); // this device stops getting the account's notifications
+    await signOut();
+  }
 
   const [spotifyBusy, setSpotifyBusy] = createSignal(false);
   async function connect() {
@@ -385,6 +402,8 @@ export default function Profile() {
         Each exercise remembers the unit you last logged it in; change it from the exercise's menu while logging.
       </p>
 
+      <Notifications />
+
       <Show when={spotifyStatus().configured}>
         <Section title="Music">
           <div class="row" style={{ '--sep-inset': '3.75rem' }}>
@@ -485,7 +504,7 @@ export default function Profile() {
       <ConfirmSheet
         open={confirmSignOut()}
         onClose={() => setConfirmSignOut(false)}
-        onConfirm={signOut}
+        onConfirm={leaveAndSignOut}
         title="Sign Out?"
         confirmLabel="Sign Out"
         danger={unsynced() > 0}
@@ -622,5 +641,99 @@ function VersionRow() {
         Check for Updates
       </button>
     </div>
+  );
+}
+
+/**
+ * Notifications on this device (lib/push.js): on or off, and what about. Each
+ * change waits on the server, with a spinner, and says so when it can't.
+ */
+function Notifications() {
+  const [busy, setBusy] = createSignal(null); // 'main', a kind, or 'test'
+  loadPush();
+  const run = async (what, job) => {
+    setBusy(what);
+    try {
+      return await job();
+    } catch (err) {
+      toast(err.message || "Couldn't change notifications", 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const toggle = (on) =>
+    run('main', async () => {
+      if (!on) return disablePush();
+      const done = await enablePush();
+      if (done) toast('Notifications are on', 'success');
+    });
+  const note = () =>
+    ({
+      install:
+        'On iPhone, notifications work in the app on your Home Screen: open this page in Safari, tap Share, then Add to Home Screen.',
+      unsupported: 'This browser can’t show notifications.',
+      unavailable: 'Notifications aren’t set up on the server yet.',
+      denied: 'Notifications are turned off for Terminator. Turn them on in Settings → Notifications → Terminator.',
+    })[pushState()];
+  return (
+    <>
+      <Section title="Notifications">
+        <div class="row" style={{ '--sep-inset': '3.75rem' }}>
+          <span class="row-icon bg-[#ff3b30]">
+            <Bell size={18} />
+          </span>
+          <span class="flex-1">
+            Notifications
+            <Show when={note()}>
+              <span class="t-foot block text-label-2">{note()}</span>
+            </Show>
+          </span>
+          <Show when={pushState() === 'loading' || busy() === 'main'}>
+            <Spinner class="text-label-2" />
+          </Show>
+          <Show when={pushState() === 'on' || pushState() === 'off'}>
+            <Switch label="Notifications" checked={pushState() === 'on'} disabled={!!busy()} onChange={toggle} />
+          </Show>
+        </div>
+        <Show when={pushState() === 'on'}>
+          <For each={PUSH_KINDS.filter(([kind]) => kind !== 'rest_over' || restAlerts())}>
+            {([kind, label]) => (
+              <div class="row">
+                <span class="flex-1">{label}</span>
+                <Show when={busy() === kind}>
+                  <Spinner class="text-label-2" />
+                </Show>
+                <Switch
+                  label={label}
+                  checked={pushPrefs()?.[kind] ?? true}
+                  disabled={!!busy() || !pushPrefs()}
+                  onChange={(on) => run(kind, () => setPushKind(kind, on))}
+                />
+              </div>
+            )}
+          </For>
+          <button
+            type="button"
+            class="row row-tap w-full text-accent"
+            aria-busy={busy() === 'test'}
+            disabled={!!busy()}
+            onClick={() =>
+              run('test', async () => {
+                await testPush();
+                toast('Sent. It should show up in a moment', 'success');
+              })
+            }
+          >
+            <span class="flex-1 text-left">Send a Test Notification</span>
+            <Show when={busy() === 'test'}>
+              <Spinner class="text-label-2" />
+            </Show>
+          </button>
+        </Show>
+      </Section>
+      <p class="group-footer">
+        Sent the moment it happens, on this device only. They say who and when, never what anyone lifted.
+      </p>
+    </>
   );
 }

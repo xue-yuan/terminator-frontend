@@ -86,6 +86,8 @@ export default defineConfig({
         // Control the page on first install so the app works offline right away.
         // Updates still wait for the user to tap "Reload".
         clientsClaim: true,
+        // Notifications: showing them and opening the app from them (public/push-sw.js).
+        importScripts: ['push-sw.js'],
       },
     }),
   ]),

@@ -7,6 +7,7 @@ import TitleGift from './components/TitleGift';
 import { Toaster } from './components/ui';
 import { watchTeamGoal, watchUnlocks } from './lib/unlocks';
 import { watchGoals } from './lib/goalStatus';
+import { loadPush } from './lib/push';
 import Achievements from './pages/Achievements';
 import Admin from './pages/Admin';
 import Body from './pages/Body';
@@ -52,6 +53,8 @@ const appHistory = createAppHistory();
 watchUnlocks();
 watchTeamGoal();
 watchGoals();
+// Notifications: keep this device's sign-up fresh, and open the app where a tapped one points (lib/push.js).
+if (isSignedIn()) loadPush();
 
 export default function App() {
   return (
