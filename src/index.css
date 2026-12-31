@@ -1923,6 +1923,472 @@
   }
 }
 
+/* ---- the year in review (components/YearReview.jsx) ----
+   A full-screen story on a dark stage in the theme's colours (the dialog has
+   data-theme="dark", so its dark values apply whatever the app's mode). Pages
+   come in with their lines rising one after another; the bar of the page
+   showing fills up, then the next one comes. */
+@layer components {
+  html:has(dialog.story[open]) {
+    overflow: hidden;
+  }
+  dialog.story {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #050507;
+    color: var(--label);
+    color-scheme: dark;
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+  dialog.story[open] {
+    animation: story-in 380ms var(--ease-ios);
+  }
+  dialog.story[data-closing] {
+    pointer-events: none;
+    animation: story-out 220ms ease-in forwards;
+  }
+  dialog.story::backdrop {
+    background: #050507;
+  }
+  .story-frame {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    max-width: 30rem;
+    margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 0.75rem) 1.5rem calc(env(safe-area-inset-bottom) + 1rem);
+    overflow: hidden;
+    background: #0b0b0f;
+    transition:
+      transform 300ms var(--ease-ios),
+      opacity 300ms var(--ease-ios);
+  }
+  /* Two soft lights of the accent colours, drifting; each page moves them. */
+  .story-glow {
+    position: absolute;
+    inset: -20%;
+    pointer-events: none;
+    background:
+      radial-gradient(
+        38% 30% at var(--gx, 85%) var(--gy, 8%),
+        color-mix(in srgb, var(--accent) 55%, transparent),
+        transparent 70%
+      ),
+      radial-gradient(
+        34% 28% at var(--hx, 10%) var(--hy, 92%),
+        color-mix(in srgb, var(--accent-2) 35%, transparent),
+        transparent 70%
+      );
+    filter: blur(10px);
+    transition:
+      --gx 1.4s var(--ease-ios),
+      --gy 1.4s var(--ease-ios),
+      --hx 1.4s var(--ease-ios),
+      --hy 1.4s var(--ease-ios);
+    animation: story-drift 9s ease-in-out infinite alternate;
+  }
+  .story-glow[data-page='workouts'],
+  .story-glow[data-page='records'],
+  .story-glow[data-page='level'] {
+    --gx: 15%;
+    --gy: 12%;
+    --hx: 90%;
+    --hy: 85%;
+  }
+  .story-glow[data-page='time'],
+  .story-glow[data-page='top'],
+  .story-glow[data-page='body'] {
+    --gx: 70%;
+    --gy: 40%;
+    --hx: 20%;
+    --hy: 10%;
+  }
+  .story-glow[data-page='volume'],
+  .story-glow[data-page='strength'],
+  .story-glow[data-page='along'] {
+    --gx: 50%;
+    --gy: 95%;
+    --hx: 85%;
+    --hy: 15%;
+  }
+  .story-top {
+    position: relative;
+    z-index: 1;
+  }
+  .story-bars {
+    display: flex;
+    gap: 4px;
+  }
+  .story-bar {
+    flex: 1;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 0.22);
+  }
+  .story-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #fff;
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  .story-fill.is-done {
+    transform: none;
+  }
+  .story-fill.is-now {
+    animation: story-fill linear forwards;
+  }
+  dialog.story[data-paused] .story-fill.is-now,
+  dialog.story[data-paused] .story-glow {
+    animation-play-state: paused;
+  }
+  .story-close {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    margin-right: -0.375rem;
+    border-radius: 9999px;
+    color: #fff;
+    background: rgb(255 255 255 / 0.12);
+  }
+  .story-close:active {
+    background: rgb(255 255 255 / 0.24);
+  }
+  .story-surface {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .story-page {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    justify-content: center;
+    padding: 1rem 0 0.5rem;
+  }
+  .story-hint {
+    position: relative;
+    z-index: 1;
+    min-height: 1rem;
+    text-align: center;
+    color: var(--label-3);
+    animation: fade-in 600ms 1800ms both;
+  }
+  .story-rise {
+    animation: story-rise 620ms var(--ease-ios) both;
+  }
+  .story-pop {
+    animation: story-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .story-eyebrow {
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .story-year {
+    margin-top: 0.25rem;
+    font-family: var(--font-rounded);
+    font-size: clamp(6rem, 34vw, 9.5rem);
+    font-weight: 800;
+    line-height: 0.95;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(135deg, #fff 0%, var(--accent-2) 45%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .story-gradient {
+    background: linear-gradient(135deg, var(--accent-2), var(--accent));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .story-big {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.625rem;
+    margin-top: 0.5rem;
+    font-family: var(--font-rounded);
+    font-size: clamp(4rem, 21vw, 6rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+  }
+  .story-big.is-long {
+    font-size: clamp(3.25rem, 16vw, 4.75rem);
+  }
+  .story-frame:focus {
+    outline: none;
+  }
+  .story-unit {
+    font-family: var(--font-sans);
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: 0;
+    color: var(--accent-2);
+  }
+  .story-headline {
+    margin-top: 0.5rem;
+    font-size: clamp(2.125rem, 10vw, 2.75rem);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  .story-line {
+    margin-top: 0.875rem;
+    font-size: 1.0625rem;
+    line-height: 1.45;
+    color: var(--label-2);
+  }
+  .story-line.t-foot {
+    font-size: 0.875rem;
+  }
+  .story-medallion {
+    display: inline-grid;
+    place-items: center;
+    width: 6rem;
+    height: 6rem;
+    border-radius: 9999px;
+    color: var(--on-accent);
+    background: linear-gradient(145deg, var(--accent-2), var(--accent));
+    box-shadow: 0 12px 40px color-mix(in srgb, var(--accent) 45%, transparent);
+    animation: celebrate-pop 720ms 700ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .story-card {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-radius: 1.125rem;
+    background: rgb(255 255 255 / 0.08);
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  }
+  .story-chip {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9999px;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .story-tile {
+    min-width: 0;
+    padding: 0.875rem 1rem;
+    border-radius: 1.125rem;
+    background: rgb(255 255 255 / 0.08);
+    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  }
+  /* The days, a week a row; trained ones pop in lit. */
+  .story-dots {
+    display: grid;
+    grid-template-columns: repeat(7, var(--cell));
+    gap: 5px;
+    justify-content: start;
+  }
+  .story-dot {
+    width: var(--cell);
+    height: var(--cell);
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 0.1);
+  }
+  .story-dot.is-out {
+    background: none;
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  }
+  .story-dot.is-on {
+    background: linear-gradient(145deg, var(--accent-2), var(--accent));
+    box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent);
+    animation: story-pop 460ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .story-months,
+  .story-week {
+    display: grid;
+    gap: 6px;
+    align-items: end;
+  }
+  .story-months {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .story-week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    max-width: 20rem;
+  }
+  .story-month-track {
+    display: flex;
+    align-items: flex-end;
+    width: 100%;
+    height: 8rem;
+  }
+  .story-month-bar {
+    width: 100%;
+    border-radius: 6px;
+    background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    transform-origin: bottom;
+    animation: story-grow-up 700ms var(--ease-ios) both;
+  }
+  .story-month-bar.is-dim {
+    background: rgb(255 255 255 / 0.22);
+  }
+  .story-track {
+    display: block;
+    height: 0.5rem;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 0.1);
+  }
+  .story-grow {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    transform-origin: left;
+    animation: story-grow-right 800ms var(--ease-ios) both;
+  }
+  .story-grow.is-dim {
+    background: rgb(255 255 255 / 0.3);
+  }
+  .story-things {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    color: var(--accent);
+  }
+  .story-thing {
+    display: inline-flex;
+    animation: story-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  /* Its way in, on the year's recap page and on Today: the year big on the accent colours. */
+  .year-play {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 1rem;
+    overflow: hidden;
+    padding: 1rem 1.25rem;
+    border-radius: var(--r-card);
+    color: var(--on-accent);
+    background:
+      radial-gradient(90% 120% at 100% 0%, color-mix(in srgb, var(--accent-2) 85%, transparent), transparent 70%),
+      linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #000));
+    box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 30%, transparent);
+    transition: transform 160ms var(--ease-ios);
+  }
+  .year-play:active {
+    transform: scale(0.98);
+  }
+  .year-play-year {
+    font-family: var(--font-rounded);
+    font-size: 3.25rem;
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+  .year-play-button {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 3.25rem;
+    height: 3.25rem;
+    padding-left: 3px;
+    border-radius: 9999px;
+    color: var(--accent);
+    background: var(--on-accent);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.2);
+  }
+  @keyframes story-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  @keyframes story-out {
+    to {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
+  @keyframes story-fill {
+    to {
+      transform: none;
+    }
+  }
+  @keyframes story-rise {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
+    }
+  }
+  @keyframes story-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+  }
+  @keyframes story-grow-up {
+    from {
+      transform: scaleY(0);
+    }
+  }
+  @keyframes story-grow-right {
+    from {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes story-drift {
+    to {
+      transform: translate(3%, -2%) scale(1.06);
+    }
+  }
+}
+@property --gx {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 85%;
+}
+@property --gy {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 8%;
+}
+@property --hx {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 10%;
+}
+@property --hy {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 92%;
+}
+
 /* Reduced motion: nothing slides or scales, things fade instead (and spinners
    keep turning: they're how you know something is happening). Unlayered, so
    these keyframes win over the ones above. */
@@ -1982,6 +2448,40 @@
     from {
       opacity: 0;
     }
+  }
+  @keyframes story-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes story-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes story-rise {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes story-pop {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes story-grow-up {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes story-grow-right {
+    from {
+      opacity: 0;
+    }
+  }
+  .story-glow {
+    animation: none;
+    transition: none;
   }
   *,
   ::before,

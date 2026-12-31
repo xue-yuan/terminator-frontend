@@ -1,7 +1,8 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { A, useNavigate } from '@solidjs/router';
 import { BatteryLow, CalendarRange, Check, ChevronRight, Dumbbell, Play, TrendingDown, Users } from 'lucide-solid';
-import { community, demoOf, goalList, progression, summary, teamGoal, workoutList } from '../lib/data';
+import { reviewYear } from '../lib/yearReview';
+import { cachedRecap, community, demoOf, goalList, progression, summary, teamGoal, workoutList } from '../lib/data';
 import { statusOf, titleOf } from '../lib/goalStatus';
 import { deadlineText, GoalBar, nowText } from './Goals';
 import { currentUser } from '../lib/auth';
@@ -72,6 +73,7 @@ export default function Home() {
         />
       </div>
 
+      <YearCard />
       <Deload />
       <RecapCard />
       <TeamCard />
@@ -413,6 +415,51 @@ function Deload() {
           End
         </button>
       </div>
+    </Show>
+  );
+}
+
+/**
+ * From 20 December through January, the year in review (lib/yearReview.js
+ * reviewYear), until its recap is opened: a tap plays its story.
+ */
+function YearCard() {
+  const navigate = useNavigate();
+  const due = createMemo(() => {
+    const year = reviewYear(new Date());
+    if (year == null) return null;
+    const start = new Date(year, 0, 1);
+    if (recapWasSeen('year', start)) return null;
+    const end = new Date(year + 1, 0, 1).getTime();
+    const trained = workoutList().some((w) => {
+      const t = Date.parse(w.performed_at);
+      return t >= start.getTime() && t < end;
+    });
+    // The device keeps the latest workouts only: the year's count comes from its recap, once fetched.
+    return trained ? { year, start, workouts: cachedRecap('year', start)?.totals.workouts ?? null } : null;
+  });
+  const open = () => {
+    openRecapAt('year', due().start, { play: true });
+    navigate('/recap');
+  };
+  return (
+    <Show when={due()}>
+      {(d) => (
+        <button type="button" class="year-play anim-pop mt-3" onClick={open}>
+          <span class="min-w-0 flex-1 text-left">
+            <span class="t-foot block font-semibold tracking-wide uppercase opacity-80">Your Year in Review</span>
+            <span class="year-play-year num block">{d().year}</span>
+            <span class="t-sub block opacity-90">
+              {d().workouts
+                ? `${plural(d().workouts, 'workout')} · tap to relive it`
+                : 'Tap to relive it, page by page'}
+            </span>
+          </span>
+          <span class="year-play-button" aria-hidden="true">
+            <Play size={24} fill="currentColor" />
+          </span>
+        </button>
+      )}
     </Show>
   );
 }

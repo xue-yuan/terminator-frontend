@@ -14,6 +14,7 @@ import {
   plural,
 } from './format';
 import { convert } from './units';
+import { liftGain } from './yearReview';
 
 const W = 1080;
 const H = 1350;
@@ -448,9 +449,10 @@ function days(ctx, y, recap, colors) {
 const monthFmt = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' });
 const dayFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
 
-/** "Week of 16 Nov" / "November 2026" */
+/** "Week of 16 Nov" / "November 2026" / "2026 in Review" */
 export function recapTitle(recap) {
   const start = new Date(`${recap.start}T00:00:00`);
+  if (recap.period === 'year') return `${start.getFullYear()} in Review`;
   return recap.period === 'week' ? `Week of ${dayFmt.format(start)}` : monthFmt.format(start);
 }
 
@@ -514,6 +516,110 @@ export async function recapCard(recap, { who = {}, unit = 'kg', distanceUnit = '
     prs ? plural(prs, 'PR', 'PRs') : null,
     recap.xp ? `+${formatNumber(recap.xp)} XP` : null,
     titles ? plural(titles, 'new title') : null,
+  ].filter(Boolean);
+  if (parts.length) banner(ctx, parts.join('  ·  '), colors);
+  else footer(ctx);
+  return toBlob(c);
+}
+
+/** Workouts a month, January to December, as bars with their initials under them. */
+function monthBars(ctx, y, months, colors, h = 150) {
+  const gap = 14;
+  const w = (W - 2 * PAD - 11 * gap) / 12;
+  const most = Math.max(1, ...months);
+  months.forEach((n, i) => {
+    const x = PAD + i * (w + gap);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    roundRect(ctx, x, y, w, h, 12);
+    ctx.fill();
+    if (n) {
+      const bh = Math.max(16, (n / most) * h);
+      const grad = ctx.createLinearGradient(0, y + h - bh, 0, y + h);
+      grad.addColorStop(0, colors.accent2);
+      grad.addColorStop(1, colors.accent);
+      ctx.fillStyle = grad;
+      roundRect(ctx, x, y + h - bh, w, bh, 12);
+      ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = font(700, 24);
+    ctx.textAlign = 'center';
+    ctx.fillText('JFMAMJJASOND'[i], x + w / 2, y + h + 38);
+    ctx.textAlign = 'left';
+  });
+  return y + h + 38;
+}
+
+/**
+ * A year's recap (GET /recap?period=year) as a picture (PNG blob): the year
+ * big, the totals, the workouts a month, and its highlights.
+ */
+export async function yearCard(recap, { who = {}, unit = 'kg', distanceUnit = 'km' } = {}) {
+  const [c, ctx] = canvas();
+  const colors = palette();
+  const year = recap.start.slice(0, 4);
+  background(ctx, colors, 'Year in Review');
+
+  // The year, in the accent colours.
+  ctx.font = font(800, 230, ROUNDED);
+  ctx.letterSpacing = '-8px';
+  const grad = ctx.createLinearGradient(PAD, 180, PAD + ctx.measureText(year).width, 360);
+  grad.addColorStop(0, '#ffffff');
+  grad.addColorStop(0.45, colors.accent2);
+  grad.addColorStop(1, colors.accent);
+  ctx.fillStyle = grad;
+  ctx.fillText(year, PAD - 8, 350);
+  ctx.letterSpacing = '0px';
+  byline(ctx, 418, who);
+
+  const t = recap.totals;
+  const volume = convert(t.volume_kg, 'kg', unit);
+  let y = stats(
+    ctx,
+    466,
+    [
+      { label: 'Workouts', value: t.workouts },
+      { label: 'Time', value: t.duration_seconds ? formatDuration(t.duration_seconds) : '–' },
+    ],
+    colors,
+    { h: 170 },
+  );
+  y = stats(
+    ctx,
+    y + 16,
+    [
+      volume > 0 || !t.distance_m
+        ? { label: 'Volume', value: formatNumber(volume), unit }
+        : { label: 'Distance', value: formatDistance(t.distance_m, distanceUnit) },
+      { label: 'Records', value: recap.records.length },
+    ],
+    colors,
+    { h: 170 },
+  );
+
+  // Everything above the banner (y 1162): the months, then up to two highlights.
+  y = monthBars(ctx, y + 40, recap.year.months, colors, 84);
+
+  const highlights = [];
+  const top = recap.exercises[0];
+  if (top) highlights.push({ name: `Most trained · ${top.exercise_name}`, value: plural(top.sets, 'set') });
+  const lift = recap.year.lifts[0];
+  if (lift) {
+    highlights.push({
+      name: `Biggest gain · ${lift.exercise_name}`,
+      value: `+${formatLoad(liftGain(lift).amount)} ${lift.weight_unit}`,
+    });
+  }
+  if (recap.year.week_streak > 1 && highlights.length < 2) {
+    highlights.push({ name: 'Best streak', value: `${recap.year.week_streak} weeks` });
+  }
+  if (highlights.length) rows(ctx, y + 22, highlights, colors, { max: 2, height: 58, more: false });
+
+  const y2 = recap.year;
+  const parts = [
+    y2.level_end > y2.level_start ? `Level ${y2.level_start} → ${y2.level_end}` : null,
+    recap.unlocks.length ? plural(recap.unlocks.length, 'title') : null,
+    !(y2.level_end > y2.level_start) && y2.xp ? `+${formatNumber(y2.xp)} XP` : null,
   ].filter(Boolean);
   if (parts.length) banner(ctx, parts.join('  ·  '), colors);
   else footer(ctx);
