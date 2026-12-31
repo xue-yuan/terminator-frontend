@@ -57,6 +57,22 @@ async function registration() {
 }
 const subscription = async () => (await registration())?.pushManager.getSubscription() ?? null;
 
+/**
+ * The service worker once it runs: a push subscription needs an active one
+ * ("Subscribing for push requires an active service worker"). Just after the
+ * app is added to the Home Screen it's still installing, downloading the app
+ * for offline use, so wait for it (up to `ms`).
+ */
+export async function activeRegistration(ms = 45_000) {
+  const now = await registration();
+  if (now?.active) return now;
+  if (!supported()) throw new Error('This browser can’t show notifications');
+  const later = new Promise((resolve) => setTimeout(() => resolve(null), ms));
+  const ready = await Promise.race([navigator.serviceWorker.ready, later]);
+  if (!ready?.active) throw new Error('The app is still finishing its install. Try again in a minute.');
+  return ready;
+}
+
 /** Url-safe base64 to bytes (the VAPID key a subscription is made with). */
 export function keyBytes(text) {
   const b64 = (text + '='.repeat((4 - (text.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -122,7 +138,7 @@ export async function enablePush() {
     setPushState('unavailable');
     throw new Error('Notifications aren’t set up on the server yet');
   }
-  const reg = await registration();
+  const reg = await activeRegistration();
   let sub = await reg.pushManager.getSubscription();
   if (sub && !madeWith(sub, key)) {
     await sub.unsubscribe();
