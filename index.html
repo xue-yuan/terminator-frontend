@@ -26,6 +26,14 @@
       } catch (e) {}
       root.dataset.theme = dark ? 'dark' : 'light';
       document.querySelector('meta[name="theme-color"]').content = dark ? '#000000' : '#f2f2f7';
+      // The status bar of the Home Screen app, read when it starts. iOS has three:
+      // default (white, dark text), black, and black-translucent (the page shows
+      // through, the text is always white). Dark: the page under it, seamless
+      // (every bar already clears the safe area). Light: the white one, whose
+      // dark text stays readable. A switch between them applies on the next launch.
+      document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = dark
+        ? 'black-translucent'
+        : 'default';
     </script>
   </head>
   <body>
