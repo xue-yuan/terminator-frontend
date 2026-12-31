@@ -89,16 +89,27 @@ function background(ctx, colors, right) {
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 
-  // The mark: a visor slit with one eye (components/ui.jsx Logo).
+  // The mark: a weight plate whose hole is an eye (components/ui.jsx Logo).
   const s = 64;
+  const k = s / 512; // Logo's 512 grid
   ctx.fillStyle = colors.accent;
   roundRect(ctx, PAD, PAD, s, s, 14);
   ctx.fill();
-  ctx.fillStyle = '#111';
-  roundRect(ctx, PAD + s * 0.156, PAD + s * 0.402, s * 0.688, s * 0.195, 3);
-  ctx.fill();
+  const disc = (r, color) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(PAD + s / 2, PAD + s / 2, r * k, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  disc(176, '#111');
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 6 * k;
+  ctx.beginPath();
+  ctx.arc(PAD + s / 2, PAD + s / 2, 134 * k, 0, Math.PI * 2);
+  ctx.stroke();
+  disc(74, '#2c2c30');
   ctx.fillStyle = '#fff';
-  roundRect(ctx, PAD + s * 0.441, PAD + s * 0.441, s * 0.117, s * 0.117, 2);
+  roundRect(ctx, PAD + 230 * k, PAD + 230 * k, 52 * k, 52 * k, 13 * k);
   ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.font = font(800, 30);

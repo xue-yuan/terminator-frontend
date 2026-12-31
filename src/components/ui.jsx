@@ -6,13 +6,18 @@ import { toasts } from '../lib/toast';
 import { reducedMotion } from '../lib/motion';
 import { useBack, useBackTarget } from '../lib/nav';
 
-/** Flat mark: a visor slit with one eye. */
+/**
+ * Flat mark, in the theme's colour: a weight plate whose hole is an eye
+ * (public/favicon.svg is the app icon's full version).
+ */
 export function Logo(props) {
   return (
     <svg viewBox="0 0 512 512" class={props.class} aria-hidden="true">
       <rect width="512" height="512" rx="112" fill="var(--accent)" />
-      <rect x="80" y="206" width="352" height="100" rx="18" fill="#111" />
-      <rect x="226" y="226" width="60" height="60" rx="10" fill="#fff" />
+      <circle cx="256" cy="256" r="176" fill="#111" />
+      <circle cx="256" cy="256" r="134" fill="none" stroke="#fff" stroke-opacity="0.14" stroke-width="6" />
+      <circle cx="256" cy="256" r="74" fill="#2c2c30" />
+      <rect x="230" y="230" width="52" height="52" rx="13" fill="#fff" />
     </svg>
   );
 }
